@@ -79,3 +79,22 @@ def test_cli_drc_nonexistent():
     res = run_l2b("drc", "/nonexistent.kicad_pcb")
     assert res.returncode != 0
     assert "Error:" in res.stderr
+
+def test_cli_bom_success():
+    res = run_l2b("bom", "tests/fixtures/kicad/synthetic/pair.kicad_pcb", "--cache-only")
+    assert res.returncode == 0
+    assert "BOM for pair.kicad_pcb" in res.stdout
+    assert "Subtotal" in res.stdout
+    
+def test_cli_bom_json():
+    res = run_l2b("bom", "tests/fixtures/kicad/synthetic/pair.kicad_pcb", "--cache-only", "--format", "json")
+    assert res.returncode == 0
+    import json
+    data = json.loads(res.stdout)
+    assert "line_items" in data
+
+def test_cli_bom_nonexistent():
+    res = run_l2b("bom", "tests/fixtures/kicad/synthetic/doesnotexist.kicad_pcb")
+    assert res.returncode != 0
+    assert "Error:" in res.stderr
+

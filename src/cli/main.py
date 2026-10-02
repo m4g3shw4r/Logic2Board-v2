@@ -37,6 +37,7 @@ from src.sourcing.aggregator import fetch_and_convert_part as fetch_convert_engi
 from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
+from src.bom.generator import generate_bom
 
 warnings.filterwarnings("ignore")
 logging.getLogger("httpx").setLevel(logging.ERROR)
@@ -478,6 +479,111 @@ def cmd_read(args):
         print(f"Schematic Symbols: {len(getattr(s, 'symbols', []))}")
 
 
+def cmd_bom(args):
+    try:
+        target_path = path_policy(args.pcb_path, must_exist=True)
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+        
+    try:
+        report = generate_bom(
+            pcb_path=target_path,
+            quantity=args.quantity,
+            prefer_jlcpcb=not args.no_prefer_jlcpcb,
+            cache_only=args.cache_only,
+            strict=args.strict
+        )
+    except Exception as e:
+        print(f"Error parsing board: {e}", file=sys.stderr)
+        sys.exit(2)
+        
+    if args.strict and report.missing:
+        print(f"Error: missing MPN for {', '.join(report.missing)}", file=sys.stderr)
+        sys.exit(1)
+        
+    fmt = args.format
+    if fmt == "json":
+        _print_json(report)
+        return
+        
+    if fmt == "csv":
+        import csv
+        if args.output:
+            f = open(args.output, "w", newline="", encoding="utf-8")
+        else:
+            f = sys.stdout
+        writer = csv.writer(f)
+        writer.writerow(["Refs", "Value", "Package", "MPN", "Stock", "Unit_USD", "Ext_USD", "Source", "JLCPCB_Basic", "Notes"])
+        for item in report.line_items:
+            writer.writerow([
+                ",".join(item.refs),
+                item.value or "",
+                item.package or "",
+                item.mpn or "",
+                item.stock if item.stock is not None else "",
+                item.unit_price_usd if item.unit_price_usd is not None else "",
+                item.extended_price_usd if item.extended_price_usd is not None else "",
+                item.provider or "",
+                "Yes" if item.is_jlcpcb_basic else "No",
+                "; ".join(item.notes)
+            ])
+        if args.output:
+            f.close()
+        return
+
+    # Table & Markdown output
+    lines = []
+    lines.append(f"BOM for {target_path.name} (quantity: {report.quantity})")
+    lines.append("")
+    
+    headers = ["Ref", "Value", "Package", "MPN", "Stock", "Unit", "Ext", "Source"]
+    if fmt == "markdown":
+        lines.append(f"| {' | '.join(headers)} |")
+        lines.append(f"| {' | '.join(['---']*len(headers))} |")
+    else:
+        lines.append(f"{headers[0]:<10} {headers[1]:<10} {headers[2]:<10} {headers[3]:<20} {headers[4]:<8} {headers[5]:<8} {headers[6]:<8} {headers[7]}")
+        
+    for item in report.line_items:
+        refs = ",".join(item.refs)
+        if len(refs) > 15:
+            refs = refs[:12] + "..."
+        val = item.value or "-"
+        pkg = item.package or "-"
+        mpn = item.mpn or "-"
+        stock = str(item.stock) if item.stock is not None else "-"
+        unit = f"${item.unit_price_usd:.4f}" if item.unit_price_usd is not None else "-"
+        ext = f"${item.extended_price_usd:.4f}" if item.extended_price_usd is not None else "-"
+        provider = item.provider.upper() if item.provider else "-"
+        suffix = " *" if item.is_jlcpcb_basic else ""
+        source = f"{provider}{suffix}"
+        
+        if fmt == "markdown":
+            lines.append(f"| {refs} | {val} | {pkg} | {mpn} | {stock} | {unit} | {ext} | {source} |")
+        else:
+            lines.append(f"{refs:<10} {val:<10} {pkg:<10} {mpn:<20} {stock:<8} {unit:<8} {ext:<8} {source}")
+            
+    lines.append("")
+    lines.append("(*) JLCPCB Basic part — no assembly setup fee")
+    lines.append("")
+    lines.append(f"Subtotal: ${report.subtotal_usd:.4f}")
+    lines.append(f"Assembly setup: ${report.assembly_setup_usd:.2f}")
+    lines.append(f"Total: ${report.total_usd:.4f} (qty {report.quantity})")
+    lines.append("")
+    
+    missing_str = ", ".join(report.missing) if report.missing else "none"
+    lines.append(f"Missing MPN: {missing_str}")
+    warn_str = ", ".join(report.warnings) if report.warnings else "none"
+    lines.append(f"Warnings: {warn_str}")
+    
+    out_str = "\n".join(lines)
+    if args.output:
+        Path(args.output).write_text(out_str, encoding="utf-8")
+    else:
+        print(out_str)
+
+
+
 def cmd_update_kb(args):
     from src.knowledge.ingest import update_knowledge_base
     db_path = Path(args.db)
@@ -747,6 +853,18 @@ def main():
     p_read.add_argument("pcb_path", help="File path")
     p_read.add_argument("--json", action="store_true", help="JSON output")
     p_read.set_defaults(func=cmd_read)
+
+    # bom
+    p_bom = subparsers.add_parser("bom", help="Generate BOM with live pricing")
+    p_bom.add_argument("pcb_path", help="PCB file path")
+    p_bom.add_argument("--quantity", type=int, default=1, help="Quantity to price")
+    p_bom.add_argument("--no-prefer-jlcpcb", action="store_true", help="Do not prefer JLCPCB Basic parts")
+    p_bom.add_argument("--cache-only", action="store_true", help="Use cached pricing only")
+    p_bom.add_argument("--strict", action="store_true", help="Fail if any part is missing MPN")
+    p_bom.add_argument("--format", choices=["table", "markdown", "csv", "json"], default="table", help="Output format")
+    p_bom.add_argument("--output", help="Output file path")
+    p_bom.set_defaults(func=cmd_bom)
+
 
 
     # update-kb

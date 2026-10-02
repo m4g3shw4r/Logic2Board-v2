@@ -76,3 +76,13 @@ Runs the Freerouting autorouter on the layout.
 ### `l2b read PCB_PATH`
 Reads a KiCad file into the Logic2Board IR and prints summary counts.
 **Exit codes:** `0` (Success), `1` (User error), `2` (Internal error)
+
+### `l2b bom PCB_PATH [--quantity N] [--format FORMAT] [--output PATH]`
+Generates a priced Bill of Materials (BOM) with live stock data.
+- `--quantity N`: Quantity of boards to price (default: 1)
+- `--no-prefer-jlcpcb`: Do not prefer JLCPCB Basic parts
+- `--cache-only`: Use cached pricing only; skip live network calls
+- `--strict`: Exit with error if any part is missing an MPN
+- `--format FORMAT`: Output format: `table`, `markdown`, `csv`, or `json` (default: `table`)
+- `--output PATH`: File to write the BOM instead of stdout
+**Exit codes:** `0` (Success), `1` (Strict mode failed or User error), `2` (Internal error)
