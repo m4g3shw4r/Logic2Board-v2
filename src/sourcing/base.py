@@ -1,6 +1,6 @@
 """Abstract base class and error types for component sourcing providers.
 
-Defines PartSource interface and thread-safe RateLimiter utility.
+Defines PartSource interface, SourcingError hierarchy, and thread-safe RateLimiter utility.
 """
 
 from __future__ import annotations
@@ -17,13 +17,33 @@ from src.sourcing.types import (
 )
 
 
-class ProviderNotConfiguredError(Exception):
+class SourcingError(Exception):
+    """Base exception for all component sourcing errors."""
+
+    pass
+
+
+class ProviderNotConfiguredError(SourcingError):
     """Raised when a provider is queried without required credentials."""
 
     def __init__(self, provider: str, message: str | None = None) -> None:
         self.provider = provider
         msg = message or f"Provider '{provider}' is not configured with required credentials or environment variables."
         super().__init__(msg)
+
+
+class MouserApiError(SourcingError):
+    """Raised when Mouser API returns error messages in the response."""
+
+    def __init__(self, errors: list[dict[str, Any]] | str) -> None:
+        self.errors = errors if isinstance(errors, list) else []
+        if isinstance(errors, list):
+            msgs = [e.get("Message") or str(e) for e in errors if isinstance(e, dict)]
+            msg = "; ".join(msgs) if msgs else str(errors)
+        else:
+            msg = str(errors)
+        self.message = f"Mouser API error: {msg}"
+        super().__init__(self.message)
 
 
 class RateLimiter:

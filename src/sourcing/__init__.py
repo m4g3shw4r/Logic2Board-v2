@@ -6,6 +6,7 @@ multi-provider aggregation, and evidence model generation.
 """
 
 from src.sourcing.aggregator import (
+    AggregateSearchResult,
     PartAggregator,
     find_part_by_mpn,
     get_default_aggregator,
@@ -14,9 +15,11 @@ from src.sourcing.aggregator import (
     to_part_evidence,
 )
 from src.sourcing.base import (
+    MouserApiError,
     PartSource,
     ProviderNotConfiguredError,
     RateLimiter,
+    SourcingError,
 )
 from src.sourcing.cache import (
     TTL_PART_DETAIL,
@@ -56,7 +59,9 @@ __all__ = [
     "EasyedaComponent",
     # Base
     "PartSource",
+    "SourcingError",
     "ProviderNotConfiguredError",
+    "MouserApiError",
     "RateLimiter",
     # Cache
     "SourcingCache",
@@ -77,6 +82,7 @@ __all__ = [
     "OctopartClient",
     "DigiKeyClient",
     # Aggregator
+    "AggregateSearchResult",
     "PartAggregator",
     "get_default_aggregator",
     "search_all",

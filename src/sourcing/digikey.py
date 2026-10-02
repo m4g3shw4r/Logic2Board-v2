@@ -7,6 +7,7 @@ Queries Digi-Key v4 Product Search API.
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any
 import httpx
@@ -66,6 +67,47 @@ def _normalize_digikey_lifecycle(status_obj: Any) -> str:
     if "obsolete" in s or "discontinued" in s:
         return "obsolete"
     return "unknown"
+
+
+def _select_best_variation(variations: list[dict[str, Any]]) -> dict[str, Any]:
+    """Select the best variation for prototyping, preferring 'Cut Tape (CT)'."""
+    if not variations:
+        return {}
+
+    # Prefer Cut Tape (CT)
+    for var in variations:
+        pkg_type = var.get("PackageType")
+        if isinstance(pkg_type, dict):
+            pkg_name = pkg_type.get("Name", "")
+        else:
+            pkg_name = str(pkg_type or "")
+        if "cut tape" in pkg_name.lower() or "(ct)" in pkg_name.lower():
+            return var
+
+    # Fallback to first variation
+    return variations[0]
+
+
+def _derive_package_from_desc(desc: str) -> tuple[str, int | None]:
+    """Derive package code and pin count from description if recognizable."""
+    if not desc:
+        return "", None
+    match = re.search(
+        r"\b(\d+[-/][A-Z]+|[A-Z]+[-/]\d+|SOT-\d+|SOD-\d+|TO-\d+|\d{4})\b",
+        desc,
+        re.IGNORECASE,
+    )
+    if not match:
+        return "", None
+    code = match.group(1).upper()
+    pin_count = None
+    pin_match = re.match(r"^(\d+)[-/]", code)
+    if pin_match:
+        try:
+            pin_count = int(pin_match.group(1))
+        except ValueError:
+            pass
+    return code, pin_count
 
 
 class DigiKeyClient(PartSource):
@@ -132,8 +174,9 @@ class DigiKeyClient(PartSource):
         query_hash = hash_search_query(query)
         cached_data = self.cache.get_cached(self.name, query_hash, is_search=True)
 
-        if cached_data is not None:
-            candidates = self._parse_products(cached_data.get("Products", []), query)
+        if cached_data is not None and isinstance(cached_data, dict):
+            products = cached_data.get("Products") or []
+            candidates = self._parse_products(products, query)
             elapsed_ms = int((time.perf_counter() - t0) * 1000)
             return PartSearchResult(
                 provider=self.name,
@@ -165,9 +208,17 @@ class DigiKeyClient(PartSource):
         except Exception as exc:
             raise RuntimeError(f"Digi-Key search failed for '{query.keywords}': {exc}") from exc
 
-        self.cache.set_cached(self.name, query_hash, raw_json, ttl=TTL_STOCK_PRICING, is_search=True)
+        # Check for errors in response
+        if not isinstance(raw_json, dict) or raw_json.get("ErrorMessage") or raw_json.get("Errors"):
+            error_msg = raw_json.get("ErrorMessage") or raw_json.get("Errors")
+            raise RuntimeError(f"Digi-Key API returned error: {error_msg}")
+
         products = raw_json.get("Products") or []
         candidates = self._parse_products(products, query)
+
+        # Cache only after successful parsing
+        self.cache.set_cached(self.name, query_hash, raw_json, ttl=TTL_STOCK_PRICING, is_search=True)
+
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         return PartSearchResult(
             provider=self.name,
@@ -181,7 +232,7 @@ class DigiKeyClient(PartSource):
         part_id = provider_part_id.strip()
 
         cached_data = self.cache.get_cached(self.name, part_id, is_search=False)
-        if cached_data is not None:
+        if cached_data is not None and isinstance(cached_data, dict):
             return self._build_part_detail(cached_data)
 
         self.rate_limiter.acquire()
@@ -211,8 +262,9 @@ class DigiKeyClient(PartSource):
         except Exception as exc:
             raise RuntimeError(f"Digi-Key part detail fetch failed for '{part_id}': {exc}") from exc
 
+        detail = self._build_part_detail(product_data)
         self.cache.set_cached(self.name, part_id, product_data, ttl=TTL_PART_DETAIL, is_search=False)
-        return self._build_part_detail(product_data)
+        return detail
 
     def _parse_products(
         self,
@@ -222,25 +274,69 @@ class DigiKeyClient(PartSource):
         """Convert Digi-Key Products list into PartCandidate objects."""
         candidates: list[PartCandidate] = []
         for p in products:
-            part_id = p.get("DigiKeyPartNumber")
-            mpn = p.get("ManufacturerPartNumber") or part_id
+            # 1. MPN: ManufacturerProductNumber or ManufacturerPartNumber
+            mpn = (
+                p.get("ManufacturerProductNumber")
+                or p.get("ManufacturerPartNumber")
+                or p.get("mpn")
+            )
+
+            # 2. Manufacturer Name
             mfr_obj = p.get("Manufacturer") or {}
-            mfr = mfr_obj.get("Name") if isinstance(mfr_obj, dict) else str(mfr_obj)
+            mfr = mfr_obj.get("Name") if isinstance(mfr_obj, dict) else str(mfr_obj or "Unknown")
+
+            # 3. Description
+            desc_obj = p.get("Description") or {}
+            if isinstance(desc_obj, dict):
+                desc = desc_obj.get("ProductDescription") or desc_obj.get("DetailedDescription") or ""
+            else:
+                desc = str(desc_obj or p.get("description", ""))
+
+            # 4. Variation selection (prefer Cut Tape)
+            variations = p.get("ProductVariations") or []
+            var = _select_best_variation(variations)
+
+            # 5. Part number: variation DigiKeyProductNumber or top-level DigiKeyPartNumber
+            part_id = (
+                var.get("DigiKeyProductNumber")
+                or p.get("DigiKeyPartNumber")
+                or p.get("provider_part_id")
+                or mpn
+            )
             if not part_id or not mpn:
                 continue
 
-            stock = int(p.get("QuantityAvailable", 0))
+            # 6. Stock: variation QuantityAvailableforPackageType or top-level QuantityAvailable
+            stock_val = (
+                var.get("QuantityAvailableforPackageType")
+                if var.get("QuantityAvailableforPackageType") is not None
+                else p.get("QuantityAvailable", 0)
+            )
+            stock = int(stock_val or 0)
             if query.min_stock > 0 and stock < query.min_stock:
                 continue
 
-            desc_obj = p.get("Description") or {}
-            desc = desc_obj.get("ProductDescription") if isinstance(desc_obj, dict) else str(desc_obj)
-            price_breaks = _parse_digikey_pricing(p.get("StandardPricing"))
-            datasheet = p.get("DatasheetUrl")
-            lifecycle = _normalize_digikey_lifecycle(p.get("ProductStatus"))
+            # 7. Minimum Order Quantity
+            moq = int(var.get("MinimumOrderQuantity") or p.get("MinimumOrderQuantity") or 1)
 
+            # 8. Pricing: variation StandardPricing or top-level StandardPricing
+            price_breaks = _parse_digikey_pricing(var.get("StandardPricing"))
+            if not price_breaks:
+                price_breaks = _parse_digikey_pricing(p.get("StandardPricing"))
+            # Fallback to top-level UnitPrice if variation has no pricing
+            if not price_breaks and p.get("UnitPrice") is not None:
+                try:
+                    price_breaks = [PriceBreak(quantity=1, unit_price_usd=float(p["UnitPrice"]))]
+                except (ValueError, TypeError):
+                    pass
+
+            # 9. Datasheet and lifecycle
+            datasheet = p.get("DatasheetUrl") or p.get("datasheet_url")
+            lifecycle = _normalize_digikey_lifecycle(p.get("ProductStatus") or p.get("lifecycle_status"))
+
+            # 10. Package / parameters
+            pkg_code, pin_count = _derive_package_from_desc(desc)
             params: dict[str, str] = {}
-            package_code = ""
             for param in p.get("Parameters") or []:
                 name = param.get("ParameterText")
                 val = param.get("ValueText")
@@ -249,7 +345,7 @@ class DigiKeyClient(PartSource):
                     s_val = str(val).strip()
                     params[s_name] = s_val
                     if "package" in s_name.lower() or "case" in s_name.lower():
-                        package_code = s_val
+                        pkg_code = s_val
 
             candidate = PartCandidate(
                 provider=self.name,
@@ -257,10 +353,10 @@ class DigiKeyClient(PartSource):
                 mpn=mpn,
                 manufacturer=mfr or "Unknown",
                 description=desc or "",
-                package_code=package_code,
-                package_pin_count=None,
+                package_code=pkg_code,
+                package_pin_count=pin_count,
                 stock=stock,
-                minimum_order_qty=int(p.get("MinimumOrderQuantity", 1)),
+                minimum_order_qty=max(1, moq),
                 price_breaks=price_breaks,
                 datasheet_url=datasheet,
                 lifecycle_status=lifecycle,
@@ -275,25 +371,60 @@ class DigiKeyClient(PartSource):
 
     def _build_part_detail(self, product: dict[str, Any]) -> PartDetail:
         """Convert Digi-Key product dict into PartDetail."""
-        part_id = product.get("DigiKeyPartNumber") or product.get("provider_part_id", "")
-        mpn = product.get("ManufacturerPartNumber") or product.get("mpn", part_id)
+        variations = product.get("ProductVariations") or []
+        var = _select_best_variation(variations)
+
+        part_id = (
+            var.get("DigiKeyProductNumber")
+            or product.get("DigiKeyPartNumber")
+            or product.get("provider_part_id", "")
+        )
+        mpn = (
+            product.get("ManufacturerProductNumber")
+            or product.get("ManufacturerPartNumber")
+            or product.get("mpn", part_id)
+        )
         mfr_obj = product.get("Manufacturer") or product.get("manufacturer", "Unknown")
         mfr = mfr_obj.get("Name") if isinstance(mfr_obj, dict) else str(mfr_obj)
 
         desc_obj = product.get("Description") or product.get("description", "")
-        desc = desc_obj.get("ProductDescription") if isinstance(desc_obj, dict) else str(desc_obj)
+        if isinstance(desc_obj, dict):
+            desc = desc_obj.get("ProductDescription") or desc_obj.get("DetailedDescription") or ""
+        else:
+            desc = str(desc_obj)
 
-        stock = int(product.get("QuantityAvailable") or product.get("stock", 0))
-        price_breaks = _parse_digikey_pricing(product.get("StandardPricing")) or [
-            PriceBreak(**b) if isinstance(b, dict) else b for b in product.get("price_breaks", [])
-        ]
+        stock_val = (
+            var.get("QuantityAvailableforPackageType")
+            if var.get("QuantityAvailableforPackageType") is not None
+            else product.get("QuantityAvailable") or product.get("stock", 0)
+        )
+        stock = int(stock_val or 0)
+        moq = int(var.get("MinimumOrderQuantity") or product.get("MinimumOrderQuantity") or product.get("minimum_order_qty", 1))
+
+        price_breaks = _parse_digikey_pricing(var.get("StandardPricing"))
+        if not price_breaks:
+            price_breaks = _parse_digikey_pricing(product.get("StandardPricing"))
+        if not price_breaks and product.get("UnitPrice") is not None:
+            try:
+                price_breaks = [PriceBreak(quantity=1, unit_price_usd=float(product["UnitPrice"]))]
+            except (ValueError, TypeError):
+                pass
+        if not price_breaks and product.get("price_breaks"):
+            price_breaks = [
+                PriceBreak(**b) if isinstance(b, dict) else b for b in product.get("price_breaks", [])
+            ]
+
         datasheet = product.get("DatasheetUrl") or product.get("datasheet_url")
         lifecycle = _normalize_digikey_lifecycle(product.get("ProductStatus") or product.get("lifecycle_status"))
-        image_url = product.get("PrimaryPhoto") or product.get("image_url")
+        image_url = product.get("PhotoUrl") or product.get("PrimaryPhoto") or product.get("image_url")
 
+        pkg_code, pin_count = _derive_package_from_desc(desc)
         params: dict[str, str] = {}
         attributes: list[PartAttribute] = []
-        package_code = product.get("package_code", "")
+        if product.get("package_code"):
+            pkg_code = product["package_code"]
+        if product.get("package_pin_count") is not None:
+            pin_count = product["package_pin_count"]
 
         for param in product.get("Parameters") or []:
             name = param.get("ParameterText")
@@ -304,7 +435,7 @@ class DigiKeyClient(PartSource):
                 params[s_name] = s_val
                 attributes.append(PartAttribute(name=s_name, value=s_val, unit=None))
                 if "package" in s_name.lower() or "case" in s_name.lower():
-                    package_code = s_val
+                    pkg_code = s_val
 
         compliance: list[str] = []
         if "rohs" in str(product).lower():
@@ -316,10 +447,10 @@ class DigiKeyClient(PartSource):
             mpn=mpn,
             manufacturer=mfr,
             description=desc,
-            package_code=package_code,
-            package_pin_count=None,
+            package_code=pkg_code,
+            package_pin_count=pin_count,
             stock=stock,
-            minimum_order_qty=int(product.get("MinimumOrderQuantity") or product.get("minimum_order_qty", 1)),
+            minimum_order_qty=max(1, moq),
             price_breaks=price_breaks,
             datasheet_url=datasheet,
             lifecycle_status=lifecycle,

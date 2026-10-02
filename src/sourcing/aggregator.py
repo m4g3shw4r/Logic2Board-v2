@@ -31,6 +31,18 @@ from src.sourcing.types import (
 )
 
 
+class AggregateSearchResult(dict[str, PartSearchResult]):
+    """Mapping of provider name to PartSearchResult with captured errors."""
+
+    def __init__(
+        self,
+        results: dict[str, PartSearchResult] | None = None,
+        errors: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(results or {})
+        self.errors: dict[str, str] = errors or {}
+
+
 class PartAggregator:
     """Aggregates multiple distributor clients behind a unified interface."""
 
@@ -47,6 +59,7 @@ class PartAggregator:
             }
         else:
             self.providers = {p.name: p for p in providers}
+        self.last_errors: dict[str, str] = {}
 
     def get_configured_providers(self) -> dict[str, PartSource]:
         """Return only providers that have valid credentials configured."""
@@ -56,7 +69,7 @@ class PartAggregator:
         self,
         query: PartSearchQuery,
         providers: list[str] | None = None,
-    ) -> dict[str, PartSearchResult]:
+    ) -> AggregateSearchResult:
         """Query multiple providers in parallel or sequence.
 
         Args:
@@ -64,14 +77,14 @@ class PartAggregator:
             providers: Optional list of provider names to query (defaults to all configured)
 
         Returns:
-            Mapping of provider name to PartSearchResult
+            AggregateSearchResult mapping provider name to PartSearchResult, with .errors dict
         """
         targets = self.get_configured_providers()
         if providers is not None:
             provider_set = set(providers)
             targets = {k: v for k, v in targets.items() if k in provider_set}
 
-        results: dict[str, PartSearchResult] = {}
+        results = AggregateSearchResult()
         for name, client in targets.items():
             try:
                 result = client.search(query)
@@ -79,13 +92,15 @@ class PartAggregator:
             except ProviderNotConfiguredError:
                 continue
             except Exception as exc:
-                # Log failure and return empty result for this provider
+                # Capture error message and return empty result for this provider
+                results.errors[name] = str(exc)
                 results[name] = PartSearchResult(
                     provider=name,
                     results=[],
                     query_time_ms=0,
                 )
 
+        self.last_errors = dict(results.errors)
         return results
 
     def find_part_by_mpn(self, mpn: str) -> list[PartCandidate]:
@@ -250,7 +265,7 @@ def get_default_aggregator() -> PartAggregator:
 def search_all(
     query: PartSearchQuery,
     providers: list[str] | None = None,
-) -> dict[str, PartSearchResult]:
+) -> AggregateSearchResult:
     """Search all configured distributors."""
     return get_default_aggregator().search_all(query, providers=providers)
 

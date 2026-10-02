@@ -1,7 +1,7 @@
 """Unit and live integration tests for Digi-Key client.
 
-Tests configuration checks, ProviderNotConfiguredError, mock response parsing,
-OAuth2 token flow, and conditional live querying when DIGIKEY credentials are present.
+Tests configuration checks, ProviderNotConfiguredError, v4 keyword search response parsing,
+Cut Tape variation selection, OAuth2 token flow, and conditional live querying.
 """
 
 import os
@@ -29,6 +29,51 @@ def get_fixtures_hash_snapshot() -> dict[str, str]:
     return hashes
 
 
+@pytest.fixture
+def sample_v4_search_response() -> dict:
+    """Realistic Digi-Key v4 Product Information keyword search response."""
+    return {
+        "Products": [
+            {
+                "Description": {
+                    "ProductDescription": "IC OP AMP 2CH 8-SOIC",
+                    "DetailedDescription": "Dual Operational Amplifier 8-SOIC",
+                },
+                "Manufacturer": {"Id": 497, "Name": "STMicroelectronics"},
+                "ManufacturerProductNumber": "LM358DT",
+                "UnitPrice": 0.21,
+                "ProductUrl": "https://digikey.com/products/lm358dt",
+                "DatasheetUrl": "https://st.com/resource/en/datasheet/lm358.pdf",
+                "PhotoUrl": "https://media.digikey.com/photos/STMicro/8-SOIC.jpg",
+                "ProductVariations": [
+                    {
+                        "DigiKeyProductNumber": "497-1591-2-ND",
+                        "PackageType": {"Id": 1, "Name": "Tape & Reel (TR)"},
+                        "StandardPricing": [
+                            {"BreakQuantity": 2500, "UnitPrice": 0.08508, "TotalPrice": 212.7}
+                        ],
+                        "QuantityAvailableforPackageType": 99400,
+                        "MinimumOrderQuantity": 2500,
+                    },
+                    {
+                        "DigiKeyProductNumber": "497-1591-1-ND",
+                        "PackageType": {"Id": 2, "Name": "Cut Tape (CT)"},
+                        "StandardPricing": [
+                            {"BreakQuantity": 1, "UnitPrice": 0.21, "TotalPrice": 0.21},
+                            {"BreakQuantity": 10, "UnitPrice": 0.18, "TotalPrice": 1.8},
+                        ],
+                        "QuantityAvailableforPackageType": 40000,
+                        "MinimumOrderQuantity": 1,
+                    },
+                ],
+            }
+        ],
+        "ProductsCount": 1234,
+        "ExactMatches": [],
+        "FilterOptions": [],
+    }
+
+
 def test_digikey_unconfigured_raises():
     """Verify unconfigured DigiKeyClient raises ProviderNotConfiguredError."""
     client = DigiKeyClient(client_id=None, client_secret=None)
@@ -44,35 +89,46 @@ def test_digikey_unconfigured_raises():
         client.get_part("296-1014-1-ND")
 
 
-def test_digikey_mock_response_parsing(tmp_path: Path):
-    """Verify parsing of Digi-Key v4 product search response."""
-    mock_payload = {
-        "Products": [
-            {
-                "DigiKeyPartNumber": "296-1014-1-ND",
-                "ManufacturerPartNumber": "LM358P",
-                "Manufacturer": {"Name": "Texas Instruments"},
-                "Description": {"ProductDescription": "IC OPAMP GP 2 CIRCUIT 8DIP"},
-                "QuantityAvailable": 15400,
-                "MinimumOrderQuantity": 1,
-                "StandardPricing": [
-                    {"BreakQuantity": 1, "UnitPrice": 0.42},
-                    {"BreakQuantity": 10, "UnitPrice": 0.35},
-                    {"BreakQuantity": 100, "UnitPrice": 0.28},
-                ],
-                "DatasheetUrl": "https://www.ti.com/lit/ds/symlink/lm358.pdf",
-                "ProductStatus": {"Status": "Active"},
-                "Parameters": [
-                    {"ParameterText": "Package / Case", "ValueText": "8-DIP"},
-                    {"ParameterText": "Number of Circuits", "ValueText": "2"},
-                ],
-            }
-        ]
-    }
+def test_digikey_parses_products_from_top_level(sample_v4_search_response: dict):
+    """Verify parser extracts Products from top level with MPN, manufacturer, datasheet, and pricing."""
+    client = DigiKeyClient(client_id="mock", client_secret="mock")
+    products = sample_v4_search_response.get("Products") or []
+    candidates = client._parse_products(products, PartSearchQuery(keywords="LM358"))
 
+    assert len(candidates) == 1
+    c = candidates[0]
+    assert c.provider == "digikey"
+    assert c.provider_part_id == "497-1591-1-ND"  # Cut Tape variation
+    assert c.mpn == "LM358DT"
+    assert c.manufacturer == "STMicroelectronics"
+    assert c.description == "IC OP AMP 2CH 8-SOIC"
+    assert c.datasheet_url == "https://st.com/resource/en/datasheet/lm358.pdf"
+    assert c.stock == 40000  # Cut tape stock
+    assert c.minimum_order_qty == 1
+    assert len(c.price_breaks) == 2
+    assert c.price_breaks[0].quantity == 1
+    assert c.price_breaks[0].unit_price_usd == 0.21
+
+
+def test_digikey_prefers_cut_tape_variation(sample_v4_search_response: dict):
+    """Verify parser prefers Cut Tape (CT) over Tape & Reel (TR) when both exist."""
+    client = DigiKeyClient(client_id="mock", client_secret="mock")
+    products = sample_v4_search_response.get("Products") or []
+    candidates = client._parse_products(products, PartSearchQuery(keywords="LM358"))
+
+    assert len(candidates) == 1
+    c = candidates[0]
+    # Selected variation must be the Cut Tape one, not the Tape & Reel one
+    assert c.provider_part_id == "497-1591-1-ND"
+    assert c.minimum_order_qty == 1
+    assert c.stock == 40000
+
+
+def test_digikey_mock_response_parsing(tmp_path: Path, sample_v4_search_response: dict):
+    """Verify full search flow with mock HTTP response."""
     mock_resp = MagicMock()
     mock_resp.status_code = 200
-    mock_resp.json.return_value = mock_payload
+    mock_resp.json.return_value = sample_v4_search_response
     mock_http = MagicMock()
     mock_http.post.return_value = mock_resp
 
@@ -83,7 +139,6 @@ def test_digikey_mock_response_parsing(tmp_path: Path):
         cache=cache,
         http_client=mock_http,
     )
-    # Pre-populate token
     client._access_token = "mock-token"
     client._token_expires_at = 9999999999.0
 
@@ -91,14 +146,8 @@ def test_digikey_mock_response_parsing(tmp_path: Path):
     assert res.provider == "digikey"
     assert len(res.results) == 1
     c = res.results[0]
-    assert c.provider_part_id == "296-1014-1-ND"
-    assert c.mpn == "LM358P"
-    assert c.manufacturer == "Texas Instruments"
-    assert c.stock == 15400
-    assert len(c.price_breaks) == 3
-    assert c.price_breaks[0].unit_price_usd == 0.42
-    assert c.package_code == "8-DIP"
-    assert c.lifecycle_status == "active"
+    assert c.mpn == "LM358DT"
+    assert c.stock == 40000
 
 
 @pytest.mark.skipif(not os.environ.get("DIGIKEY_CLIENT_ID"), reason="DIGIKEY_CLIENT_ID not configured")

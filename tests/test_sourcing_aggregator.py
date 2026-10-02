@@ -1,7 +1,7 @@
 """Tests for multi-provider component sourcing aggregator.
 
 Tests search_all, find_part_by_mpn deduplication, select_best_part heuristics,
-and to_part_evidence transformation.
+error capture resilience, and to_part_evidence transformation.
 """
 
 from pathlib import Path
@@ -11,13 +11,14 @@ import pytest
 from src.core.transactions import sha256_bytes
 from src.models.evidence import PartEvidence
 from src.sourcing.aggregator import (
+    AggregateSearchResult,
     PartAggregator,
     find_part_by_mpn,
     search_all,
     select_best_part,
     to_part_evidence,
 )
-from src.sourcing.base import PartSource
+from src.sourcing.base import MouserApiError, PartSource
 from src.sourcing.types import (
     PartCandidate,
     PartDetail,
@@ -48,20 +49,26 @@ class MockProvider(PartSource):
         name: str,
         configured: bool = True,
         candidates: list[PartCandidate] | None = None,
+        error_to_raise: Exception | None = None,
     ) -> None:
         self.name = name
         self.configured = configured
         self.candidates = candidates or []
+        self.error_to_raise = error_to_raise
 
     def is_configured(self) -> bool:
         return self.configured
 
     def search(self, query: PartSearchQuery) -> PartSearchResult:
         self.check_configured()
+        if self.error_to_raise:
+            raise self.error_to_raise
         return PartSearchResult(provider=self.name, results=self.candidates, query_time_ms=10)
 
     def get_part(self, provider_part_id: str) -> PartDetail:
         self.check_configured()
+        if self.error_to_raise:
+            raise self.error_to_raise
         for c in self.candidates:
             if c.provider_part_id == provider_part_id:
                 return PartDetail(**c.model_dump())
@@ -83,6 +90,39 @@ def test_search_all_queries_configured_only():
     assert "prov1" in res
     assert "prov2" not in res
     assert len(res["prov1"].results) == 1
+
+
+def test_search_all_handles_provider_api_error_and_captures_errors():
+    """Verify search_all continues with other providers when one fails and records the error."""
+    p_good = MockProvider(
+        name="lcsc",
+        configured=True,
+        candidates=[
+            PartCandidate(provider="lcsc", provider_part_id="C25804", mpn="0603WAF1002T5E", manufacturer="UNI-ROYAL", stock=5000)
+        ],
+    )
+    p_err = MockProvider(
+        name="mouser",
+        configured=True,
+        error_to_raise=MouserApiError([{"Id": 0, "Message": "Invalid unique identifier."}]),
+    )
+
+    agg = PartAggregator(providers=[p_good, p_err])
+    res = agg.search_all(PartSearchQuery(keywords="10k"))
+
+    assert isinstance(res, AggregateSearchResult)
+    # Good provider succeeded
+    assert "lcsc" in res
+    assert len(res["lcsc"].results) == 1
+    assert res["lcsc"].results[0].mpn == "0603WAF1002T5E"
+
+    # Errored provider returned empty candidate list, did not crash
+    assert "mouser" in res
+    assert len(res["mouser"].results) == 0
+
+    # Error message captured in .errors dict
+    assert "mouser" in res.errors
+    assert "Invalid unique identifier." in res.errors["mouser"]
 
 
 def test_find_part_by_mpn_deduplication():

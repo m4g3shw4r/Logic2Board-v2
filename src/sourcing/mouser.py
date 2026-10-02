@@ -1,7 +1,7 @@
 """Mouser Electronics sourcing client.
 
 Authenticates via MOUSER_API_KEY environment variable.
-Enforces 10 requests/minute rate limit and persistent caching.
+Enforces 10 requests/minute rate limit, persistent caching, and robust error handling.
 """
 
 from __future__ import annotations
@@ -12,7 +12,12 @@ import time
 from typing import Any
 import httpx
 
-from src.sourcing.base import PartSource, ProviderNotConfiguredError, RateLimiter
+from src.sourcing.base import (
+    MouserApiError,
+    PartSource,
+    ProviderNotConfiguredError,
+    RateLimiter,
+)
 from src.sourcing.cache import (
     TTL_PART_DETAIL,
     TTL_STOCK_PRICING,
@@ -119,14 +124,18 @@ class MouserClient(PartSource):
         query_hash = hash_search_query(query)
         cached_data = self.cache.get_cached(self.name, query_hash, is_search=True)
 
-        if cached_data is not None:
-            candidates = self._parse_parts(cached_data.get("SearchResults", {}).get("Parts", []), query)
-            elapsed_ms = int((time.perf_counter() - t0) * 1000)
-            return PartSearchResult(
-                provider=self.name,
-                results=candidates,
-                query_time_ms=elapsed_ms,
-            )
+        if cached_data is not None and isinstance(cached_data, dict):
+            # Verify cached data does not contain errors
+            if not cached_data.get("Errors"):
+                search_results = cached_data.get("SearchResults")
+                if isinstance(search_results, dict):
+                    candidates = self._parse_parts(search_results.get("Parts") or [], query)
+                    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+                    return PartSearchResult(
+                        provider=self.name,
+                        results=candidates,
+                        query_time_ms=elapsed_ms,
+                    )
 
         self.rate_limiter.acquire()
         url = f"{MOUSER_KEYWORD_URL}?apiKey={self.api_key}"
@@ -142,12 +151,32 @@ class MouserClient(PartSource):
             resp = self.http_client.post(url, json=payload)
             resp.raise_for_status()
             raw_json = resp.json()
+        except MouserApiError:
+            raise
         except Exception as exc:
             raise RuntimeError(f"Mouser search failed for query '{query.keywords}': {exc}") from exc
 
-        self.cache.set_cached(self.name, query_hash, raw_json, ttl=TTL_STOCK_PRICING, is_search=True)
-        parts_list = raw_json.get("SearchResults", {}).get("Parts") or []
+        # 1. Check for API-level errors
+        errors = raw_json.get("Errors") if isinstance(raw_json, dict) else None
+        if errors and isinstance(errors, list) and len(errors) > 0:
+            raise MouserApiError(errors)
+
+        # 2. Defensive check for null or missing SearchResults
+        search_results = raw_json.get("SearchResults") if isinstance(raw_json, dict) else None
+        if search_results is None or not isinstance(search_results, dict):
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+            return PartSearchResult(
+                provider=self.name,
+                results=[],
+                query_time_ms=elapsed_ms,
+            )
+
+        # 3. Parse candidates
+        parts_list = search_results.get("Parts") or []
         candidates = self._parse_parts(parts_list, query)
+
+        # 4. Only cache successful, non-error responses
+        self.cache.set_cached(self.name, query_hash, raw_json, ttl=TTL_STOCK_PRICING, is_search=True)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
         return PartSearchResult(
             provider=self.name,
@@ -161,8 +190,9 @@ class MouserClient(PartSource):
         part_id = provider_part_id.strip()
 
         cached_data = self.cache.get_cached(self.name, part_id, is_search=False)
-        if cached_data is not None:
-            return self._build_part_detail(cached_data)
+        if cached_data is not None and isinstance(cached_data, dict):
+            if not cached_data.get("Errors"):
+                return self._build_part_detail(cached_data)
 
         self.rate_limiter.acquire()
         url = f"{MOUSER_PART_URL}?apiKey={self.api_key}"
@@ -177,10 +207,18 @@ class MouserClient(PartSource):
             resp = self.http_client.post(url, json=payload)
             resp.raise_for_status()
             raw_json = resp.json()
+        except MouserApiError:
+            raise
         except Exception as exc:
             raise RuntimeError(f"Mouser part detail failed for '{part_id}': {exc}") from exc
 
-        parts = raw_json.get("SearchResults", {}).get("Parts") or []
+        # Check errors
+        errors = raw_json.get("Errors") if isinstance(raw_json, dict) else None
+        if errors and isinstance(errors, list) and len(errors) > 0:
+            raise MouserApiError(errors)
+
+        search_results = raw_json.get("SearchResults") if isinstance(raw_json, dict) else None
+        parts = search_results.get("Parts") if isinstance(search_results, dict) else []
         if not parts:
             # Fallback to keyword search
             self.rate_limiter.acquire()
@@ -195,14 +233,22 @@ class MouserClient(PartSource):
             resp = self.http_client.post(kw_url, json=kw_payload)
             resp.raise_for_status()
             raw_json = resp.json()
-            parts = raw_json.get("SearchResults", {}).get("Parts") or []
+
+            kw_errors = raw_json.get("Errors") if isinstance(raw_json, dict) else None
+            if kw_errors and isinstance(kw_errors, list) and len(kw_errors) > 0:
+                raise MouserApiError(kw_errors)
+
+            kw_search_results = raw_json.get("SearchResults") if isinstance(raw_json, dict) else None
+            parts = kw_search_results.get("Parts") if isinstance(kw_search_results, dict) else []
 
         if not parts:
             raise ValueError(f"No Mouser part found matching '{part_id}'")
 
         target_part = parts[0]
+        detail = self._build_part_detail(target_part)
+        # Only cache on success
         self.cache.set_cached(self.name, part_id, target_part, ttl=TTL_PART_DETAIL, is_search=False)
-        return self._build_part_detail(target_part)
+        return detail
 
     def _parse_parts(
         self,
