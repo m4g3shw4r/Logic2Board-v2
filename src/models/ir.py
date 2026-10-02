@@ -263,6 +263,10 @@ class Symbol(BaseModel):
         alias="pinInventory",
         description="Whether all pins for this component are accounted for",
     )
+    position: Optional[Observation[Point]] = Field(
+        default=None,
+        description="Symbol schematic position coordinates",
+    )
     instances: list[Instance] = Field(
         default_factory=list,
         description="Hierarchical instances",
@@ -547,6 +551,11 @@ class Outline(BaseModel):
     )
     kind: str = Field(description="Shape kind (rect, segment, arc, circle)")
     raw: RawConstruct = Field(description="Raw KiCad construct")
+    geometry_supported: Optional[bool] = Field(
+        default=None,
+        alias="geometrySupported",
+        description="Whether geometry format is fully supported",
+    )
 
 
 class Board(BaseModel):
