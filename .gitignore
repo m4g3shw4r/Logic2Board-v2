@@ -6,3 +6,4 @@ __pycache__/
 *.log
 skidl_REPL.erc
 *.erc
+books/
