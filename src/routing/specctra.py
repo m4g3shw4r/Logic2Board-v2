@@ -1,0 +1,288 @@
+"""Specctra DSN Export and SES Import Bridge.
+
+Bridges between KiCad's native PCB format and Specctra:
+- Exports Specctra DSN files using pcbnew.ExportSpecctraDSN
+- Imports Specctra SES session files using pcbnew.ImportSpecctraSES
+- Refills copper zones on imported boards to eliminate false clearance violations
+- Full end-to-end roundtrip autorouting orchestration (DSN -> Freerouting -> SES -> refill -> DRC)
+- Strict isolated staging: source PCBs are never modified in place
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+from typing import Any, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+import pcbnew
+
+from src.kicad.cli import DrcResult, run_pcb_drc
+from src.kicad.reader import read_file
+from src.routing.freerouting import (
+    FreeroutingNotFoundError,
+    FreeroutingOptions,
+    FreeroutingResult,
+    run_freerouting,
+)
+
+
+class RoutingOutcome(BaseModel):
+    """Result of an end-to-end autorouting and DRC verification cycle."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    output_pcb: Path = Field(alias="outputPcb", description="Path to routed output board")
+    success: bool = Field(description="Whether the entire route, import, and DRC cycle succeeded")
+    freerouting_result: FreeroutingResult = Field(
+        alias="freeroutingResult",
+        description="Freerouting subprocess execution metrics",
+    )
+    drc_result: Optional[dict[str, Any]] = Field(
+        default=None,
+        alias="drcResult",
+        description="Post-routing KiCad DRC summary",
+    )
+    tracks_count: int = Field(default=0, alias="tracksCount", description="Number of routed tracks in board")
+    duration_seconds: float = Field(alias="durationSeconds", description="Total cycle time in seconds")
+    detail: Optional[str] = Field(default=None, description="Diagnostic notes or failure explanation")
+
+
+def export_dsn(pcb_path: Path | str, dsn_path: Path | str) -> None:
+    """Export a Specctra DSN file from a KiCad PCB file.
+
+    Executes in an isolated temporary staging environment to guarantee
+    the input source PCB is never mutated.
+
+    Args:
+        pcb_path: Path to input .kicad_pcb file.
+        dsn_path: Path to target .dsn file.
+
+    Raises:
+        FileNotFoundError: If input PCB does not exist.
+        RuntimeError: If KiCad ExportSpecctraDSN fails.
+    """
+    src_pcb = Path(pcb_path).resolve()
+    dest_dsn = Path(dsn_path).resolve()
+
+    if not src_pcb.is_file():
+        raise FileNotFoundError(f"Source PCB does not exist: {src_pcb}")
+
+    dest_dsn.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="l2b_dsn_export_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        staged_pcb = tmp_path / src_pcb.name
+        shutil.copy2(src_pcb, staged_pcb)
+        staged_dsn = tmp_path / f"{src_pcb.stem}.dsn"
+
+        board = pcbnew.LoadBoard(str(staged_pcb))
+        if board is None:
+            raise RuntimeError(f"pcbnew failed to load board: {staged_pcb}")
+
+        ok = pcbnew.ExportSpecctraDSN(board, str(staged_dsn))
+        if not ok or not staged_dsn.is_file() or staged_dsn.stat().st_size == 0:
+            raise RuntimeError(f"pcbnew.ExportSpecctraDSN failed for {src_pcb}")
+
+        # Atomic placement at target destination
+        shutil.copy2(staged_dsn, dest_dsn)
+
+
+def import_ses(
+    pcb_path: Path | str,
+    ses_path: Path | str,
+    output_path: Path | str,
+) -> None:
+    """Import a Specctra SES session file into a KiCad PCB and save to output_path.
+
+    Executes in an isolated temporary staging environment to guarantee
+    the input PCB remains completely unchanged.
+
+    Args:
+        pcb_path: Path to base unrouted (or pre-routed) .kicad_pcb file.
+        ses_path: Path to Specctra .ses session file containing route geometry.
+        output_path: Destination path for the newly routed .kicad_pcb.
+
+    Raises:
+        FileNotFoundError: If input PCB or SES file does not exist.
+        RuntimeError: If pcbnew.ImportSpecctraSES fails.
+    """
+    src_pcb = Path(pcb_path).resolve()
+    src_ses = Path(ses_path).resolve()
+    dest_pcb = Path(output_path).resolve()
+
+    if not src_pcb.is_file():
+        raise FileNotFoundError(f"Source PCB does not exist: {src_pcb}")
+    if not src_ses.is_file():
+        raise FileNotFoundError(f"Specctra SES file does not exist: {src_ses}")
+
+    dest_pcb.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="l2b_ses_import_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        staged_pcb = tmp_path / src_pcb.name
+        shutil.copy2(src_pcb, staged_pcb)
+        staged_output = tmp_path / dest_pcb.name
+
+        board = pcbnew.LoadBoard(str(staged_pcb))
+        if board is None:
+            raise RuntimeError(f"pcbnew failed to load board: {staged_pcb}")
+
+        ok = pcbnew.ImportSpecctraSES(board, str(src_ses))
+        if not ok:
+            raise RuntimeError(f"pcbnew.ImportSpecctraSES returned False for {src_ses}")
+
+        board.Save(str(staged_output))
+        if not staged_output.is_file() or staged_output.stat().st_size == 0:
+            raise RuntimeError(f"Failed to save routed PCB: {staged_output}")
+
+        # Clean up sidecars created by KiCad save if any
+        for ext in (".kicad_prl", ".kicad_pro"):
+            staged_output.with_suffix(ext).unlink(missing_ok=True)
+
+        shutil.copy2(staged_output, dest_pcb)
+
+
+def refill_zones(pcb_path: Path | str) -> None:
+    """Refill copper zones on a PCB file in-place to ensure valid clearances.
+
+    Uses kicad-cli with fallback to pcbnew.ZONE_FILLER.
+    """
+    target = Path(pcb_path).resolve()
+    if not target.is_file():
+        raise FileNotFoundError(f"Target PCB does not exist: {target}")
+
+    kicad_cli = shutil.which("kicad-cli") or "/usr/bin/kicad-cli"
+    if Path(kicad_cli).is_file():
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".rpt", delete=True) as tmp_rpt:
+                cmd = [
+                    kicad_cli,
+                    "pcb",
+                    "drc",
+                    "--output",
+                    tmp_rpt.name,
+                    "--refill-zones",
+                    "--save-board",
+                    str(target),
+                ]
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                if proc.returncode == 0:
+                    # Clean up any sidecar report
+                    target.with_suffix(".kicad_prl").unlink(missing_ok=True)
+                    return
+        except Exception:
+            pass
+
+    # Fallback to direct pcbnew ZONE_FILLER
+    try:
+        board = pcbnew.LoadBoard(str(target))
+        if board and hasattr(pcbnew, "ZONE_FILLER"):
+            filler = pcbnew.ZONE_FILLER(board)
+            filler.Fill(board.Zones())
+            board.Save(str(target))
+    except Exception:
+        pass
+
+
+def roundtrip_routing(
+    pcb_path: Path | str,
+    freerouting_jar: Optional[Path | str] = None,
+    output_path: Optional[Path | str] = None,
+    options: Optional[FreeroutingOptions] = None,
+) -> RoutingOutcome:
+    """Execute complete autorouting pipeline: export DSN -> route -> import SES -> refill -> DRC.
+
+    Args:
+        pcb_path: Source unrouted PCB.
+        freerouting_jar: Optional explicit path to freerouting.jar.
+        output_path: Target destination path for routed PCB.
+        options: Optional Freerouting execution options.
+
+    Returns:
+        RoutingOutcome with execution status, metrics, track counts, and DRC report.
+    """
+    start_time = time.time()
+    src_pcb = Path(pcb_path).resolve()
+
+    if not src_pcb.is_file():
+        raise FileNotFoundError(f"Source PCB does not exist: {src_pcb}")
+
+    target_pcb = (
+        Path(output_path).resolve()
+        if output_path
+        else src_pcb.parent / f"{src_pcb.stem}.routed.kicad_pcb"
+    )
+
+    opts = options or FreeroutingOptions()
+    if freerouting_jar:
+        opts.jar_path = freerouting_jar
+
+    with tempfile.TemporaryDirectory(prefix="l2b_roundtrip_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        temp_dsn = tmp_path / f"{src_pcb.stem}.dsn"
+        temp_ses = tmp_path / f"{src_pcb.stem}.ses"
+
+        # 1. Export DSN
+        export_dsn(src_pcb, temp_dsn)
+
+        # 2. Run Freerouting
+        freerouting_res = run_freerouting(temp_dsn, temp_ses, opts)
+        if not freerouting_res.success:
+            return RoutingOutcome(
+                output_pcb=target_pcb,
+                success=False,
+                freerouting_result=freerouting_res,
+                drc_result=None,
+                tracks_count=0,
+                duration_seconds=round(time.time() - start_time, 3),
+                detail=f"Freerouting failed with exit code {freerouting_res.return_code}: {freerouting_res.stderr}",
+            )
+
+        # 3. Import SES
+        import_ses(src_pcb, temp_ses, target_pcb)
+
+        # 4. Refill zones
+        refill_zones(target_pcb)
+
+        # 5. Read tracks count via native reader
+        tracks_count = 0
+        try:
+            parsed = read_file(target_pcb)
+            if parsed.board and parsed.board.tracks:
+                tracks_count = len(parsed.board.tracks)
+        except Exception:
+            pass
+
+        # 6. Run DRC
+        drc_summary: Optional[dict[str, Any]] = None
+        drc_success = True
+        try:
+            drc_res = run_pcb_drc(target_pcb)
+            drc_summary = {
+                "outcome": drc_res.outcome,
+                "exit_code": drc_res.exit_code,
+                "violations_count": drc_res.violations_count,
+                "unconnected_count": drc_res.unconnected_count,
+            }
+            drc_success = drc_res.outcome == "pass" and drc_res.violations_count == 0
+        except Exception as e:
+            drc_summary = {"outcome": "error", "error": str(e)}
+            drc_success = False
+
+        duration = time.time() - start_time
+        overall_success = freerouting_res.success and tracks_count > 0 and drc_success
+
+        return RoutingOutcome(
+            output_pcb=target_pcb,
+            success=overall_success,
+            freerouting_result=freerouting_res,
+            drc_result=drc_summary,
+            tracks_count=tracks_count,
+            duration_seconds=round(duration, 3),
+            detail="Routing and verification completed successfully" if overall_success else "Completed with warnings or DRC findings",
+        )
