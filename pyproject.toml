@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "logic2board"
 version = "0.1.0"
@@ -15,6 +19,9 @@ dependencies = [
     "lcapy",
     "mcp",
 ]
+
+[project.scripts]
+l2b = "src.cli.main:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -36,3 +43,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["F401", "F841"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
