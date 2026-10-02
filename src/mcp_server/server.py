@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import os
 import shutil
 import sqlite3
 import subprocess
@@ -22,14 +21,18 @@ from mcp.server.mcpserver import MCPServer
 from src.core.transactions import path_policy
 from src.kicad.cli import export_schematic_netlist, run_pcb_drc, run_schematic_erc
 from src.kicad.reader import read_file
-from src.knowledge.search import list_books, search
+from src.knowledge.search import list_books as _list_books_engine
+from src.knowledge.search import search
 from src.routing.freerouting import FreeroutingOptions, discover_freerouting_jar
 from src.routing.specctra import roundtrip_routing
 from src.routing.trace_geometry import (
     analyze_differential_pairs as analyze_diff_pairs_engine,
+)
+from src.routing.trace_geometry import (
     analyze_net_lengths as analyze_net_lengths_engine,
 )
-from src.sourcing.aggregator import PartAggregator, fetch_and_convert_part as fetch_convert_engine
+from src.sourcing.aggregator import PartAggregator
+from src.sourcing.aggregator import fetch_and_convert_part as fetch_convert_engine
 from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
@@ -113,7 +116,7 @@ async def list_books() -> list[dict]:
         db_path = Path("data/knowledge.db")
         if not db_path.exists():
             return []
-        books = list_books(db_path=db_path)
+        books = _list_books_engine(db_path=db_path)
         return [_make_json_serializable(b) for b in books]
 
     try:

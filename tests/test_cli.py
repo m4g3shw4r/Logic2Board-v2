@@ -1,8 +1,10 @@
-import sys
-import subprocess
-import pytest
 import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+
 
 def run_l2b(*args):
     return subprocess.run([sys.executable, '-m', 'src.cli', *args], capture_output=True, text=True)
@@ -40,7 +42,7 @@ def test_cli_source_json():
     assert res.returncode == 0
     import json
     data = json.loads(res.stdout)
-    assert isinstance(data, dict)
+    assert isinstance(data, list)
     
 @pytest.mark.skipif(not os.getenv("LCSC_TESTS_ENABLED") and not os.getenv("EASYEDA_TESTS_ENABLED"), reason="Network tests disabled")
 def test_cli_convert(tmp_path):

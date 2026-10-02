@@ -4,13 +4,21 @@ Logic2Board Command-Line Interface.
 import argparse
 import dataclasses
 import json
+import logging
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
-import logging
 from pathlib import Path
 from typing import Any
+
+os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+
+
+# Silence HTTPX/transformers warnings to stderr
+import warnings
 
 from src.core.transactions import path_policy
 from src.kicad.cli import export_schematic_netlist, run_pcb_drc, run_schematic_erc
@@ -20,15 +28,16 @@ from src.routing.freerouting import FreeroutingOptions, discover_freerouting_jar
 from src.routing.specctra import roundtrip_routing
 from src.routing.trace_geometry import (
     analyze_differential_pairs as analyze_diff_pairs_engine,
+)
+from src.routing.trace_geometry import (
     analyze_net_lengths as analyze_net_lengths_engine,
 )
-from src.sourcing.aggregator import PartAggregator, fetch_and_convert_part as fetch_convert_engine
+from src.sourcing.aggregator import PartAggregator
+from src.sourcing.aggregator import fetch_and_convert_part as fetch_convert_engine
 from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
 
-# Silence HTTPX/transformers warnings to stderr
-import warnings
 warnings.filterwarnings("ignore")
 logging.getLogger("httpx").setLevel(logging.ERROR)
 
@@ -50,6 +59,7 @@ def _make_json_serializable(obj: Any) -> Any:
 def _print_json(data: Any):
     print(json.dumps(_make_json_serializable(data)))
 
+
 def cmd_lookup(args):
     db_path = Path(args.db)
     if not db_path.exists():
@@ -57,7 +67,6 @@ def cmd_lookup(args):
         sys.exit(1)
     
     hits = search(query=args.query, db_path=db_path, limit=args.limit, min_score=args.min_score)
-    
     if args.json:
         _print_json(hits)
         return
@@ -67,6 +76,8 @@ def cmd_lookup(args):
         book = getattr(h, "book_title", "Unknown")
         page = getattr(h, "page_number", "?")
         text = getattr(h, "text", "")
+        if not getattr(args, "full", False) and len(text) > 200:
+            text = text[:197] + "..."
         print(f"[{i}] {book}, p.{page} (score={score:.3f})")
         print(f"    {text.strip()}\n")
 
@@ -114,9 +125,10 @@ def cmd_source(args):
             print(f"--- Provider: {prov.upper()} ---")
             for c in parts:
                 prefix = "* " if getattr(c, "is_jlcpcb_basic", False) else "  "
-                price = f"${c.price:.3f}" if getattr(c, "price", None) is not None else "N/A"
-                pack = getattr(c, "package", "Unknown") or "Unknown"
-                print(f"{prefix}{c.mpn:<20} | Stock: {c.stock:<8} | Pkg: {pack:<12} | Price: {price}")
+                price_breaks = getattr(c, "price_breaks", [])
+                price_str = f"from ${price_breaks[0].unit_price_usd:.3f}" if price_breaks else "-"
+                pack = getattr(c, "package_code", None) or "-"
+                print(f"{prefix}{c.mpn:<20} | Stock: {c.stock:<8} | Pkg: {pack:<12} | {price_str}")
         return
 
     query = PartSearchQuery(
@@ -140,14 +152,14 @@ def cmd_source(args):
         if args.provider and name.lower() != args.provider.lower():
             continue
         print(f"--- Provider: {name.upper()} ---")
-        for c in r.get("results", []):
-            prefix = "* " if c.get("is_jlcpcb_basic", False) else "  "
-            mpn = c.get("mpn", "")
-            stock = c.get("stock", 0)
-            pack = c.get("package", "Unknown") or "Unknown"
-            price = c.get("price")
-            price_str = f"${price:.3f}" if price is not None else "N/A"
-            print(f"{prefix}{mpn:<20} | Stock: {stock:<8} | Pkg: {pack:<12} | Price: {price_str}")
+        for c in getattr(r, "results", []):
+            prefix = "* " if getattr(c, "is_jlcpcb_basic", False) else "  "
+            mpn = getattr(c, "mpn", "")
+            stock = getattr(c, "stock", 0)
+            pack = getattr(c, "package_code", None) or "-"
+            pb = getattr(c, "price_breaks", [])
+            price_str = f"from ${pb[0].unit_price_usd:.3f}" if pb else "-"
+            print(f"{prefix}{mpn:<20} | Stock: {stock:<8} | Pkg: {pack:<12} | {price_str}")
         print()
 
 def cmd_convert(args):
@@ -179,7 +191,7 @@ def cmd_drc(args):
         
     res = run_pcb_drc(target_path)
     violations = getattr(res, 'violations', [])
-    has_errors = any(getattr(v, 'severity', 'warning') == 'error' for v in violations)
+    has_errors = any(v.get('severity', 'warning') == 'error' for v in violations)
     
     if args.json:
         _print_json(res)
@@ -187,9 +199,9 @@ def cmd_drc(args):
         
     print(f"{len(violations)} violations")
     for v in violations:
-        sev = getattr(v, 'severity', 'warning')
-        desc = getattr(v, 'description', '')
-        vtype = getattr(v, 'type', '')
+        sev = v.get('severity', 'warning')
+        desc = v.get('description', '') or v.get('message', '')
+        vtype = v.get('type', '')
         print(f"[{sev.upper()}] {vtype}: {desc}")
         
     sys.exit(1 if has_errors else 0)
@@ -203,7 +215,7 @@ def cmd_erc(args):
         
     res = run_schematic_erc(target_path)
     violations = getattr(res, 'violations', [])
-    has_errors = any(getattr(v, 'severity', 'warning') == 'error' for v in violations)
+    has_errors = any(v.get('severity', 'warning') == 'error' for v in violations)
     
     if args.json:
         _print_json(res)
@@ -211,9 +223,9 @@ def cmd_erc(args):
         
     print(f"{len(violations)} violations")
     for v in violations:
-        sev = getattr(v, 'severity', 'warning')
-        desc = getattr(v, 'description', '')
-        vtype = getattr(v, 'type', '')
+        sev = v.get('severity', 'warning')
+        desc = v.get('description', '') or v.get('message', '')
+        vtype = v.get('type', '')
         print(f"[{sev.upper()}] {vtype}: {desc}")
         
     sys.exit(1 if has_errors else 0)
@@ -431,7 +443,9 @@ def cmd_read(args):
         return
         
     # "Human output: source format, board nets count, footprints count, tracks count, schematic symbols count"
-    fmt = getattr(circuit, 'source_format', 'unknown')
+    fmt = circuit.sources[0].format if getattr(circuit, 'sources', None) else "unknown"
+    if fmt == "unknown":
+        fmt = target_path.suffix.lstrip('.') or "unknown"
     print(f"Source Format: {fmt}")
     if hasattr(circuit, 'board') and circuit.board:
         b = circuit.board
@@ -453,6 +467,7 @@ def main():
     p_lookup.add_argument("--min-score", type=float, default=0.4, help="Minimum score")
     p_lookup.add_argument("--db", default="data/knowledge.db", help="Database path")
     p_lookup.add_argument("--json", action="store_true", help="JSON output")
+    p_lookup.add_argument("--full", action="store_true", help="Show full text")
     p_lookup.set_defaults(func=cmd_lookup)
 
     # books

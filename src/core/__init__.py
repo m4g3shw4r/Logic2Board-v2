@@ -29,6 +29,7 @@ from src.core.transactions import (
     apply_transaction,
     canonical_roots,
     canonical_source,
+    path_policy,
     plan_from_identifier,
     plan_identifier,
     plan_transaction,
@@ -39,7 +40,6 @@ from src.core.transactions import (
     stable_json,
     transaction_paths,
     validate_path_syntax,
-    path_policy,
 )
 
 __all__ = [
