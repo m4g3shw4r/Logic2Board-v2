@@ -539,8 +539,14 @@ class Outline(BaseModel):
         description="Source provenance traces",
     )
     layer: Observation[str] = Field(description="Outline layer (normally Edge.Cuts)")
-    start: Observation[Point] = Field(description="Start coordinate")
-    end: Observation[Point] = Field(description="End coordinate")
+    start: Optional[Observation[Point]] = Field(
+        default=None,
+        description="Start coordinate",
+    )
+    end: Optional[Observation[Point]] = Field(
+        default=None,
+        description="End coordinate",
+    )
     mid: Observation[Point] = Field(
         default_factory=lambda: Observation[Point](value=None, state=MaturityState.UNKNOWN),
         description="Arc midpoint coordinate",
@@ -710,13 +716,18 @@ class Circuit(BaseModel):
     def _validate_unique_references(self) -> None:
         """Validator 1: Ensure unique component references in schematic and board."""
         if self.schematic and self.schematic.symbols:
-            seen_refs: set[str] = set()
+            refs_to_units: dict[str, list[float | None]] = {}
             for s in self.schematic.symbols:
                 ref = s.reference.value if s.reference else None
+                unit = s.unit.value if s.unit else None
                 if ref is not None:
-                    if ref in seen_refs:
+                    refs_to_units.setdefault(ref, []).append(unit)
+
+            for ref, units in refs_to_units.items():
+                if len(units) > 1:
+                    # Multi-unit symbols must have non-null, distinct unit indices
+                    if any(u is None for u in units) or len(set(units)) != len(units):
                         raise ValueError(f"Duplicate schematic component reference: '{ref}'")
-                    seen_refs.add(ref)
 
         if self.board and self.board.footprints:
             seen_fp_refs: set[str] = set()
@@ -732,11 +743,11 @@ class Circuit(BaseModel):
         if not self.schematic or not self.schematic.nets:
             return
 
-        symbols_by_ref: dict[str, Symbol] = {}
+        symbols_by_ref: dict[str, list[Symbol]] = {}
         if self.schematic.symbols:
             for s in self.schematic.symbols:
                 if s.reference and s.reference.value:
-                    symbols_by_ref[s.reference.value] = s
+                    symbols_by_ref.setdefault(s.reference.value, []).append(s)
 
         for net in self.schematic.nets:
             net_name = net.name.value if net.name else "unnamed"
@@ -749,9 +760,10 @@ class Circuit(BaseModel):
                         raise ValueError(
                             f"Net '{net_name}' references unknown component '{m_ref}'"
                         )
-                    sym = symbols_by_ref[m_ref]
+                    sym_list = symbols_by_ref[m_ref]
                     pin_numbers = {
                         p.number.value
+                        for sym in sym_list
                         for p in sym.pins
                         if p.number and p.number.value is not None
                     }
@@ -762,29 +774,30 @@ class Circuit(BaseModel):
                         )
 
                     # Check net name consistency if declared on pin
-                    for p in sym.pins:
-                        if (
-                            p.number
-                            and p.number.value == m_pin
-                            and p.net
-                            and p.net.value is not None
-                        ):
-                            if net_name and p.net.value != net_name:
-                                raise ValueError(
-                                    f"Pin '{m_pin}' on '{m_ref}' declared net '{p.net.value}' "
-                                    f"does not match schematic net '{net_name}'"
-                                )
+                    for sym in sym_list:
+                        for p in sym.pins:
+                            if (
+                                p.number
+                                and p.number.value == m_pin
+                                and p.net
+                                and p.net.value is not None
+                            ):
+                                if net_name and p.net.value != net_name:
+                                    raise ValueError(
+                                        f"Pin '{m_pin}' on '{m_ref}' declared net '{p.net.value}' "
+                                        f"does not match schematic net '{net_name}'"
+                                    )
 
     def _validate_pin_to_pad_parity(self) -> None:
         """Validator 3: Ensure pin-to-pad parity between schematic symbols and board footprints."""
         if not self.schematic or not self.board:
             return
 
-        symbols_by_ref: dict[str, Symbol] = {}
+        symbols_by_ref: dict[str, list[Symbol]] = {}
         if self.schematic.symbols:
             for s in self.schematic.symbols:
                 if s.reference and s.reference.value:
-                    symbols_by_ref[s.reference.value] = s
+                    symbols_by_ref.setdefault(s.reference.value, []).append(s)
 
         footprints_by_ref: dict[str, Footprint] = {}
         if self.board.footprints:
@@ -794,11 +807,12 @@ class Circuit(BaseModel):
 
         common_refs = set(symbols_by_ref.keys()) & set(footprints_by_ref.keys())
         for ref in common_refs:
-            sym = symbols_by_ref[ref]
+            sym_list = symbols_by_ref[ref]
             fp = footprints_by_ref[ref]
 
             sym_pins = {
                 p.number.value
+                for sym in sym_list
                 for p in sym.pins
                 if p.number and p.number.value is not None
             }
@@ -817,6 +831,7 @@ class Circuit(BaseModel):
             # Net parity between pin and pad
             sym_pin_nets = {
                 p.number.value: p.net.value
+                for sym in sym_list
                 for p in sym.pins
                 if p.number and p.net and p.number.value is not None and p.net.value is not None
             }
