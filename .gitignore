@@ -12,3 +12,9 @@ data/
 books/*
 !books/_manifest.json
 !books/_sources.yaml
+
+
+# Component library: ignore acquired artifacts, track metadata
+library/*
+!library/manifest.json
+!library/index.db.schema.sql
