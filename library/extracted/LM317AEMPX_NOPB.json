@@ -1,0 +1,18 @@
+{
+  "mpn": null,
+  "pin_table": [
+    {
+      "number": "1",
+      "name": "Features",
+      "type": "unknown",
+      "description": "3 Description"
+    }
+  ],
+  "package": "SOT-223",
+  "package_dimensions_mm": null,
+  "pin_count": 223,
+  "extraction_confidence": "low",
+  "extraction_notes": [
+    "Only found 1 pins."
+  ]
+}

@@ -109,7 +109,7 @@ def test_cli_lib_acquire(mock_acquire, tmp_path):
         provenance="skeleton",
         acquired_at="2024-01-01"
     )
-    res = run_l2b("lib-acquire", "TEST1", "--library-root", str(tmp_path))
+    res = run_l2b("lib-acquire", "TEST1", "--library-root", str(tmp_path), "--verbose")
     assert res.returncode == 0
     assert "Acquiring TEST1" in res.stdout
 

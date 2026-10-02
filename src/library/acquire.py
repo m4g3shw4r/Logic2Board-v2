@@ -10,8 +10,27 @@ from src.library.symbol_gen import generate_symbol
 from src.library.footprint_gen import generate_footprint
 from src.sourcing.aggregator import find_part_by_mpn
 from src.sourcing.lcsc import LcscClient
+from src.sourcing.types import PartSearchQuery
+from typing import Callable
 
-def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False, no_easyeda: bool = False) -> LibraryEntry:
+def _resolve_lcsc_code(mpn: str, candidate) -> str | None:
+    if candidate and getattr(candidate, "provider", None) == "lcsc" and candidate.provider_part_id:
+        return candidate.provider_part_id
+    try:
+        res = LcscClient().search(PartSearchQuery(keywords=mpn, max_results=5))
+        for p in getattr(res, "results", []):
+            if p.mpn.lower() == mpn.lower():
+                return p.provider_part_id
+    except Exception:
+        pass
+    return None
+
+def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False, no_easyeda: bool = False, verbose: bool = False) -> LibraryEntry:
+    
+    def _vprint(msg: str):
+        if verbose:
+            print(msg)
+            
     index = LibraryIndex(library_root / "index.db")
     
     mpn_or_lcsc = mpn_or_lcsc.strip()
@@ -28,13 +47,14 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
         if not is_lcsc:
             entry = index.get(mpn_or_lcsc)
         else:
-            # search for lcsc
             res = index.search(lcsc_code)
             entry = res[0] if res else None
         if entry:
             return entry
 
+    part = None
     # Resolve part info
+    _vprint("[1/6] Querying for component details...")
     if is_lcsc:
         try:
             part = LcscClient().get_part(lcsc_code)
@@ -42,40 +62,56 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
                 mpn = part.mpn
                 manufacturer = part.manufacturer
                 package = getattr(part, "package_code", None)
+                _vprint(f"      found {lcsc_code} ({mpn}, {manufacturer})")
         except Exception as e:
             warnings.append(f"LCSC fetch failed: {e}")
     else:
         candidates = find_part_by_mpn(mpn)
         if candidates:
-            # exact matches
             exact = [c for c in candidates if c.mpn.lower() == mpn.lower()]
             if exact:
-                part = exact[0]
+                # Prefer LCSC candidate
+                lcsc_cands = [c for c in exact if c.provider == "lcsc"]
+                part = lcsc_cands[0] if lcsc_cands else exact[0]
                 mpn = part.mpn
                 manufacturer = part.manufacturer
                 package = getattr(part, "package_code", None)
+                _vprint(f"      found exact match ({mpn}, {manufacturer}) via {part.provider}")
             else:
                 warnings.append(f"No exact match found for MPN {mpn}")
-                
+                _vprint(f"      no exact match found for MPN {mpn}")
+        else:
+            _vprint(f"      no candidates found for MPN {mpn}")
+            warnings.append(f"No candidates found for MPN {mpn}")
+
     if not mpn:
-        mpn = mpn_or_lcsc # Fallback
+        mpn = mpn_or_lcsc
         
+    if not is_lcsc and not lcsc_code:
+        lcsc_code = _resolve_lcsc_code(mpn, part)
+        if lcsc_code:
+            _vprint(f"      resolved LCSC code: {lcsc_code}")
+
     paths = resolve_paths(library_root, mpn, package, manufacturer)
     
     # Acquire Datasheet
-    datasheet_path = acquire_datasheet(mpn, library_root, lcsc_code)
+    _vprint("[2/6] Fetching datasheet...")
+    datasheet_path = acquire_datasheet(mpn, library_root, lcsc_code, verbose_print=lambda m: _vprint(f"      {m}"))
     if not datasheet_path:
         warnings.append(f"Failed to acquire datasheet for {mpn}")
         
     # Extract Datasheet
     data = None
     if datasheet_path:
+        _vprint(f"[4/6] Extracting pin table from {datasheet_path.name}...")
         data = extract_datasheet_data(datasheet_path)
         warnings.extend(data.extraction_notes)
         if not package and data.package:
             package = data.package
-            # Re-resolve paths in case package changed
             paths = resolve_paths(library_root, mpn, package, manufacturer)
+        _vprint(f"      {len(data.pin_table) if data.pin_table else 0} pins, confidence={data.extraction_confidence}")
+    else:
+        _vprint("[4/6] Skipping pin table extraction (no datasheet).")
             
     # Save extraction JSON
     if data:
@@ -89,10 +125,12 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
     
     # Try EasyEDA first
     if not no_easyeda and lcsc_code:
+        _vprint(f"[5/6] Fetching EasyEDA symbol for {lcsc_code}...")
         try:
             from src.sourcing.easyeda import fetch_easyeda_component
             from src.kicad.easyeda_converter import convert_both
             comp = fetch_easyeda_component(lcsc_code)
+            _vprint("      EasyEDA fetch successful")
             sym_dir = paths["symbol"].parent
             fp_dir = paths["footprint"].parent
             sym_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +138,6 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
             
             res = convert_both(comp, sym_dir, fp_dir)
             if getattr(res, "symbol_path", None):
-                # Move to standard name
                 tmp_sym = Path(res.symbol_path)
                 if tmp_sym.exists():
                     shutil.move(str(tmp_sym), str(paths["symbol"]))
@@ -119,9 +156,11 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
                 
         except Exception as e:
             warnings.append(f"EasyEDA conversion failed: {e}")
+            _vprint(f"      EasyEDA conversion failed: {e}")
+    else:
+        _vprint("[5/6] Skipping EasyEDA fetch.")
             
     if not symbol_path:
-        # Fallback to Datasheet / Skeleton
         from src.library.extract import DatasheetData
         d = data or DatasheetData(extraction_confidence="none")
         sym_p, prov = generate_symbol(d, mpn, manufacturer, paths["symbol"] if d.pin_table else paths["skeleton_symbol"])
@@ -131,10 +170,8 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
             warnings.append(f"Symbol for {mpn} is a skeleton — verify pin names against datasheet before use.")
             
     if not footprint_path:
-        # Fallback to IPC-7351 / Datasheet / Skeleton
         from src.library.extract import DatasheetData
         d = data or DatasheetData(extraction_confidence="none")
-        # For footprint, IPC7351 relies on package
         if package:
             fp_p, prov = generate_footprint(d, mpn, package, paths["footprint"], None)
         else:
@@ -143,10 +180,36 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
         footprint_prov = prov
         if prov == "skeleton":
             warnings.append(f"Footprint for {mpn} is a skeleton.")
+
+    # Retrieve pin_count for the entry
+    pin_count = None
+    if symbol_path:
+        # Check symbol AST to count pins
+        try:
+            from src.kicad.sexpr import parse_sexpression
+            ast = parse_sexpression(symbol_path.read_text())
+            def count_pins(node):
+                if node.is_list and node.items and node.items[0].is_atom and node.items[0].value == "pin":
+                    return 1
+                c = 0
+                if node.is_list:
+                    for i in node.items:
+                        c += count_pins(i)
+                return c
+            pin_count = count_pins(ast)
+        except Exception as exc:
+            pass
+            
+    if pin_count is None and data and data.pin_count:
+        pin_count = data.pin_count
+        
+    if pin_count is None:
+        warnings.append(f"Could not determine pin_count for {mpn}")
             
     prov = "mixed" if symbol_prov != footprint_prov else symbol_prov
     
-    # Prepare relative paths for DB
+    _vprint(f"[6/6] Symbol acquired via {symbol_prov}, footprint via {footprint_prov}")
+    
     def rel_path(p: Path | None) -> str | None:
         if not p: return None
         try:
@@ -159,7 +222,7 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
         manufacturer=manufacturer,
         lcsc_code=lcsc_code,
         package=package,
-        pin_count=data.pin_count if data else None,
+        pin_count=pin_count,
         datasheet_path=rel_path(datasheet_path),
         symbol_path=rel_path(symbol_path),
         footprint_path=rel_path(footprint_path),

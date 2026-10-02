@@ -611,8 +611,11 @@ def _get_library_root(args) -> Path:
 def cmd_lib_acquire(args):
     from src.library.acquire import acquire_component
     root = _get_library_root(args)
-    print(f"Acquiring {args.mpn_or_lcsc}...")
-    entry = acquire_component(args.mpn_or_lcsc, root, force=args.force, no_easyeda=args.no_easyeda)
+    if args.verbose:
+        print(f"Acquiring {args.mpn_or_lcsc}...")
+    entry = acquire_component(args.mpn_or_lcsc, root, force=args.force, no_easyeda=args.no_easyeda, verbose=args.verbose)
+    if not args.verbose:
+        print(f"Acquiring {args.mpn_or_lcsc}...")
     print(f"Datasheet: {root / entry.datasheet_path if entry.datasheet_path else 'None'}")
     print(f"Symbol: {root / entry.symbol_path if entry.symbol_path else 'None'} [{entry.provenance}]")
     print(f"Footprint: {root / entry.footprint_path if entry.footprint_path else 'None'} [{entry.provenance}]")
@@ -1024,6 +1027,7 @@ def main():
     p_lib_acq.add_argument("--force", action="store_true")
     p_lib_acq.add_argument("--library-root", default="library")
     p_lib_acq.add_argument("--no-easyeda", action="store_true")
+    p_lib_acq.add_argument("--verbose", action="store_true", help="Print step-by-step progress")
     p_lib_acq.set_defaults(func=cmd_lib_acquire)
 
     p_lib_list = subparsers.add_parser("lib-list", help="List library")

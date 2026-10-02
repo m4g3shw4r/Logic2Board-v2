@@ -1,0 +1,66 @@
+{
+  "mpn": null,
+  "pin_table": [
+    {
+      "number": "0201",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "15,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "0402",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "10,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "0603",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "5,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "0805",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "5,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "1206",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "5,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "1210",
+      "name": "Paper",
+      "type": "unknown",
+      "description": "5,000pcs 2.0 13.0 21.0 60.0 178.0 10.0"
+    },
+    {
+      "number": "1812",
+      "name": "Embossed",
+      "type": "unknown",
+      "description": "4,000pcs 2.0 13.0 21.0 60.0 178.0 13.8"
+    },
+    {
+      "number": "2010",
+      "name": "Embossed",
+      "type": "unknown",
+      "description": "4,000pcs 2.0 13.0 21.0 60.0 178.0 13.8"
+    },
+    {
+      "number": "2512",
+      "name": "Embossed",
+      "type": "unknown",
+      "description": "4,000pcs 2.0 13.0 21.0 60.0 178.0 13.8"
+    }
+  ],
+  "package": null,
+  "package_dimensions_mm": null,
+  "pin_count": 2512,
+  "extraction_confidence": "low",
+  "extraction_notes": [
+    "Only found 9 pins."
+  ]
+}
