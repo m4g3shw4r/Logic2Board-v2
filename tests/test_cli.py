@@ -125,3 +125,46 @@ def test_cli_lib_show_not_found(tmp_path):
 def test_cli_lib_verify(tmp_path):
     res = run_l2b("lib-verify", "--library-root", str(tmp_path))
     assert res.returncode == 0
+
+def test_cli_propose(tmp_path):
+    res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--format", "json")
+    assert res.returncode == 0
+    import json
+    data = json.loads(res.stdout)
+    assert len(data) > 0
+    assert "topology" in data[0]
+
+def test_cli_propose_no_simulate():
+    res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--no-simulate")
+    assert res.returncode == 0
+
+def test_cli_propose_pareto_top():
+    res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--pareto-top", "1", "--format", "json")
+    import json
+    data = json.loads(res.stdout)
+    assert len(data) == 1
+
+def test_cli_propose_constrain():
+    res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--constrain", "jlcpcb_basic_only=true", "--format", "json")
+    assert res.returncode == 0
+    import json
+    data = json.loads(res.stdout)
+    for p in data:
+        assert p["primary_ic_is_basic"] == True
+
+def test_cli_propose_invalid_topology():
+    res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--topology", "invalid")
+    assert res.returncode != 0
+
+def test_cli_propose_empty_sourcing():
+    code = (
+        "import sys\n"
+        "from unittest.mock import patch\n"
+        "from src.cli.main import main\n"
+        "with patch('src.sourcing.aggregator.PartAggregator.search_all', return_value={}):\n"
+        "    sys.argv = ['l2b', 'propose', '--vin', '5', '--vout', '3.3', '--iout', '0.5']\n"
+        "    main()\n"
+    )
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert res.returncode != 0
+

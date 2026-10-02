@@ -872,6 +872,100 @@ def cmd_kb_info(args):
         conn.close()
 
 
+
+def cmd_propose(args):
+    from src.propose.models import DesignSpec
+    from src.propose.engine import propose_designs, SpecAmbiguousError
+    from src.propose.iterate import SpecInfeasibleError
+    import sys
+    
+    spec = DesignSpec(
+        vin_min=args.vin_min or args.vin,
+        vin_max=args.vin_max or args.vin,
+        vout=args.vout,
+        iout=args.iout,
+        topology=args.topology,
+        ambient_c=args.ambient
+    )
+    
+    constraints = {}
+    if args.constrain:
+        for c in args.constrain:
+            if "=" in c:
+                k, v = c.split("=", 1)
+                constraints[k] = v
+            
+    try:
+        res = propose_designs(
+            spec=spec,
+            constraints=constraints,
+            top_n=args.pareto_top,
+            no_simulate=args.no_simulate,
+            no_rules=args.no_rules,
+            no_adversarial=args.no_adversarial,
+            history_file=args.history
+        )
+    except SpecAmbiguousError as e:
+        print(f"SpecAmbiguousError: {e}", file=sys.stderr)
+        sys.exit(1)
+    except SpecInfeasibleError as e:
+        print(f"SpecInfeasibleError: {e}", file=sys.stderr)
+        if "No parts found" in str(e):
+            sys.exit(2)
+        sys.exit(1)
+        
+    proposals = res["proposals"]
+    diff = res.get("diff")
+    binding = res.get("binding_constraints")
+    candidate_count = res.get("candidate_count", len(proposals))
+    
+    if args.format == "json":
+        _print_json([p.model_dump() for p in proposals])
+        return
+        
+    if diff:
+        print("Changes from previous run:")
+        print(diff)
+        print()
+        
+    if binding:
+        print(f"Binding constraints: {', '.join(binding)}\n")
+        
+    print(f"PARETO FRONTIER: {len(proposals)} proposals")
+    for i, p in enumerate(proposals, 1):
+        print(f"PROPOSAL {i}/{len(proposals)}: {p.pareto_label}")
+        print(f"Topology: {p.topology}")
+        print(f"Rationale:\n{p.rationale}")
+        print(f"Data source: live LCSC/Digi-Key/Octopart ({candidate_count} candidates)")
+        print(f"Primary IC: {p.primary_ic_mpn} (${p.primary_ic_price}) Basic: {p.primary_ic_is_basic}")
+        if p.adversarial_warnings:
+            print("Adversarial review:")
+            for w in p.adversarial_warnings:
+                print(f"[{w.severity}] {w.message}")
+        if p.rule_checks:
+            print("Design rules:")
+            for r in p.rule_checks:
+                if r.citation:
+                    print(f"[{r.status}] {r.description} ({r.citation})")
+                else:
+                    print(f"[{r.status}] {r.description}")
+        if p.spice_checks:
+            print("SPICE verification:")
+            for s in p.spice_checks:
+                print(f"[{s.status}] {s.message}")
+        if p.simulation_source:
+            print(f"Simulation source: {p.simulation_source}")
+        
+        deferred = []
+        if p.simulation_source == "deferred" or any(s.status == "DEFERRED" for s in p.spice_checks):
+            deferred.append("simulate")
+        if any(r.status == "DEFERRED" for r in p.rule_checks):
+            deferred.append("rules")
+        if deferred:
+            print(f"Deferred subsystems: {', '.join(deferred)}")
+        print()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logic2Board CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1064,6 +1158,26 @@ def main():
     p_lib_rebuild.add_argument("--library-root", default="library")
     p_lib_rebuild.set_defaults(func=cmd_lib_rebuild_index)
 
+
+    
+    # propose
+    p_propose = subparsers.add_parser("propose", help="Propose design alternatives")
+    p_propose.add_argument("--vin", type=float, required=True, help="Input voltage")
+    p_propose.add_argument("--vin-min", type=float, help="Min input voltage")
+    p_propose.add_argument("--vin-max", type=float, help="Max input voltage")
+    p_propose.add_argument("--vout", type=float, required=True, help="Output voltage")
+    p_propose.add_argument("--iout", type=float, required=True, help="Output current")
+    p_propose.add_argument("--topology", choices=["auto", "ldo", "buck", "boost"], default="auto")
+    p_propose.add_argument("--ambient", type=float, default=25.0)
+    p_propose.add_argument("--constrain", action="append", help="Constraints (KEY=VALUE)")
+    p_propose.add_argument("--pareto-top", type=int, default=3)
+    p_propose.add_argument("--no-simulate", action="store_true")
+    p_propose.add_argument("--no-rules", action="store_true")
+    p_propose.add_argument("--no-adversarial", action="store_true")
+    p_propose.add_argument("--format", choices=["text", "markdown", "json"], default="text")
+    p_propose.add_argument("--output", help="Output file")
+    p_propose.add_argument("--history", help="History file")
+    p_propose.set_defaults(func=cmd_propose)
 
     args = parser.parse_args()
     
