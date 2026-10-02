@@ -1,0 +1,25 @@
+{
+  "python.defaultInterpreterPath": "/home/m4/Projects/L2B/Logic2Board-v2/.venv/bin/python",
+  "python.analysis.extraPaths": [
+    "."
+  ],
+  "python.analysis.typeCheckingMode": "basic",
+  "python.analysis.diagnosticSeverityOverrides": {
+    "reportMissingImports": "none",
+    "reportMissingModuleSource": "none",
+    "reportOptionalSubscript": "none",
+    "reportArgumentType": "none",
+    "reportOperatorIssue": "none",
+    "reportReturnType": "none",
+    "reportIndexIssue": "none",
+    "reportAttributeAccessIssue": "none"
+  },
+  "python.analysis.exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.venv",
+    "books/",
+    "data/",
+    "legacy/"
+  ]
+}

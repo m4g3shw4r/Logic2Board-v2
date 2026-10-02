@@ -1,0 +1,20 @@
+project-includes = ["src", "tests"]
+project-excludes = [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.venv",
+    "books/",
+    "data/",
+    "legacy/",
+]
+search-path = ["."]
+python-version = "3.14.0"
+infer-with-first-use = false
+
+[errors]
+no-matching-overload = "ignore"
+not-iterable = "ignore"
+unnecessary-type-conversion = "ignore"
+bad-argument-type = "ignore"
+missing-attribute = "ignore"
+bad-index = "ignore"
