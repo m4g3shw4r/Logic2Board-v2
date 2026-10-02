@@ -12,8 +12,28 @@ from src.kicad.reader import read_file, children, atoms
 from src.kicad.sexpr import parse_sexpression
 from src.sourcing.aggregator import find_part_by_mpn, search_all, select_best_part
 from src.sourcing.types import PartSearchQuery, PartCandidate
+import re
 
 logger = logging.getLogger(__name__)
+
+def _normalize_package(lib_id: str | None) -> str | None:
+    if not lib_id:
+        return None
+    name = lib_id.split(":")[-1] if ":" in lib_id else lib_id
+    # Imperial size code: R_0402_1005Metric -> 0402
+    m = re.search(r"[_A-Za-z](\d{4})[_A-Za-z]", name) or re.match(r"^(\d{4})", name)
+    if m:
+        return m.group(1)
+    # SOT-223-3_TabPin2 -> SOT-223
+    m = re.search(r"(SOT-\d+)", name)
+    if m:
+        return m.group(1)
+    # SOIC-8, TSSOP-16, QFN-32, DFN-8, BGA-256, DIP-8, LQFP-64, TO-220, TO-252, SOD-323
+    m = re.search(r"(SOIC|TSSOP|SSOP|QSOP|MSOP|QFN|LQFP|TQFP|DIP|DFN|BGA|LGA|WLCSP|TO|SOD|SOT)[-_]?(\d+)", name)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    return name
+
 
 class BomLineItem(BaseModel):
     refs: list[str]
@@ -40,6 +60,7 @@ class BomReport(BaseModel):
     total_usd: float = 0.0
     missing: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    extended_refs: list[str] = Field(default_factory=list)
     generated_at: str
 
 def get_footprint_properties(pcb_path: Path) -> dict[str, dict[str, str]]:
@@ -104,13 +125,7 @@ def generate_bom(
             if k in mpn_keys and v:
                 mpn = v
                 
-        # LCSC code takes precedence for resolution if MPN is not directly a C-code?
-        # Actually if we have LCSC code, it acts like MPN for lookup.
-        resolved_mpn = mpn
-        if lcsc_code:
-            resolved_mpn = lcsc_code
-            
-        package = fp.library_id.value.split(":")[-1] if fp.library_id and fp.library_id.value else None
+        package = _normalize_package(fp.library_id.value if fp.library_id else None)
         
         ref_prefix = ref.rstrip("0123456789")
         
@@ -118,21 +133,21 @@ def generate_bom(
             "ref": ref,
             "value": val,
             "package": package,
-            "mpn": resolved_mpn,
-            "is_fallback": False,
+            "mpn": mpn,
+            "lcsc_code": lcsc_code,
             "is_passive": False
         }
         
-        if resolved_mpn:
-            grouped_items[resolved_mpn].append(item)
+        if mpn:
+            grouped_items[mpn].append(item)
+        elif lcsc_code:
+            grouped_items[f"lcsc_{lcsc_code}"].append(item)
         elif ref_prefix in {"R", "C", "L"} and val and package:
             item["is_passive"] = True
             grouped_items[(val, package, ref_prefix)].append(item)
         elif val and package:
-            item["is_fallback"] = True
             grouped_items[(val, package, ref_prefix)].append(item)
         else:
-            # Cannot group without MPN or Value+Package
             grouped_items[f"missing_{ref}"].append(item)
             
     # 2. Pricing and Reporting
@@ -146,7 +161,7 @@ def generate_bom(
         val = first["value"]
         package = first["package"]
         mpn = first["mpn"]
-        is_fallback = first["is_fallback"]
+        lcsc_code = first["lcsc_code"]
         is_passive = first["is_passive"]
         notes = []
         
@@ -164,35 +179,46 @@ def generate_bom(
                 provider.http_client = None # Force offline
                 
         if mpn:
-            # Query by MPN
             candidates = find_part_by_mpn(mpn)
-            if candidates:
-                # Select best based on preference
+            exact_matches = [c for c in candidates if c.mpn.lower() == mpn.lower()]
+            if exact_matches:
                 if prefer_jlcpcb:
-                    basic = [c for c in candidates if c.is_jlcpcb_basic]
+                    basic = [c for c in exact_matches if c.is_jlcpcb_basic]
                     if basic:
                         candidate = max(basic, key=lambda c: c.stock)
                 
                 if not candidate:
-                    in_stock = [c for c in candidates if c.stock > 0]
+                    in_stock = [c for c in exact_matches if c.stock > 0]
                     if in_stock:
                         candidate = min(in_stock, key=lambda c: min((b.unit_price_usd for b in c.price_breaks), default=float("inf")))
                     else:
-                        candidate = candidates[0]
-        elif val and package:
+                        candidate = exact_matches[0]
+            else:
+                # No exact match, fallback to value+package
+                if val and package:
+                    query = PartSearchQuery(keywords=f"{val} {package}", max_results=20)
+                    candidate = select_best_part(query, prefer_jlcpcb_basic=prefer_jlcpcb)
+                    notes.append(f"No exact MPN match for {mpn}; used closest value+package result")
+
+        elif lcsc_code:
+            from src.sourcing.lcsc import LcscClient
+            from src.sourcing.cache import get_default_cache
+            client = LcscClient(cache=get_default_cache() if cache_only else None)
+            if cache_only:
+                client.http_client = None
+            try:
+                candidate = client.get_part(lcsc_code)
+            except Exception:
+                pass
+                
+        elif not candidate and val and package:
             # Fallback heuristic search
-            query = PartSearchQuery(
-                keywords=f"{val} {package}",
-                max_results=20
-            )
+            query = PartSearchQuery(keywords=f"{val} {package}", max_results=20)
             candidate = select_best_part(query, prefer_jlcpcb_basic=prefer_jlcpcb)
-            if is_fallback:
-                notes.append("MPN inferred from value+package; verify before ordering.")
+            notes.append("MPN inferred from value+package; verify before ordering.")
                 
         if not candidate:
             missing.extend(refs)
-            if strict:
-                pass # Will handle strict flag later
             line_items.append(BomLineItem(
                 refs=refs,
                 value=val,
@@ -201,6 +227,25 @@ def generate_bom(
             ))
             continue
             
+        # Out-of-stock check
+        if candidate.stock < total_qty:
+            warn_msg = f"{','.join(refs)}: {candidate.mpn} has stock {candidate.stock} (requested {total_qty})"
+            warnings.append(warn_msg)
+            
+            # Find alternative
+            search_key = mpn or candidate.mpn
+            alt_res = search_all(PartSearchQuery(keywords=search_key, max_results=10))
+            alt_candidates = []
+            for res in alt_res.values():
+                for c in res.results:
+                    c_pkg = _normalize_package(c.package_code)
+                    if c.stock >= total_qty and c_pkg == package and c.mpn != candidate.mpn:
+                        alt_candidates.append(c)
+            if alt_candidates:
+                alt = sorted(alt_candidates, key=lambda c: (min((b.unit_price_usd for b in c.price_breaks), default=float("inf"))))[0]
+                alt_price = min((b.unit_price_usd for b in alt.price_breaks), default=0.0)
+                notes.append(f"Alternative: {alt.mpn} (stock: {alt.stock}, price: ${alt_price:.4f})")
+
         # Quantity breaks
         unit_price = None
         if candidate.price_breaks:
@@ -232,9 +277,20 @@ def generate_bom(
     subtotal_usd = sum(item.extended_price_usd for item in line_items if item.extended_price_usd)
     
     assembly_setup_usd = 0.0
-    has_extended = any(item.is_jlcpcb_basic is False for item in line_items)
-    if has_extended:
-        assembly_setup_usd = 3.0
+    extended_refs = []
+    for item in line_items:
+        if item.is_jlcpcb_basic is False:
+            extended_refs.extend(item.refs)
+            
+    if extended_refs:
+        # Assuming $3 setup fee flat if any extended, but wait! The prompt says:
+        # "when setup fee > 0, no indication of which Extended parts triggered it"
+        # "assembly_setup_usd roughly (JLCPCB charges ~$3 per Extended part type)"
+        # So it's 3.0 per line item that is extended. Wait, prompt 11 said: "roughly (JLCPCB charges ~$3 per Extended part type); if all are Basic, assembly_setup_usd = 0". So `assembly_setup_usd = len([i for i in line_items if i.is_jlcpcb_basic is False]) * 3.0`.
+        # Let's check prompt 11. "assembly_setup_usd roughly (JLCPCB charges ~$3 per Extended part type)"
+        extended_types = sum(1 for item in line_items if item.is_jlcpcb_basic is False)
+        assembly_setup_usd = 3.0 * extended_types
+
         
     total_usd = subtotal_usd + assembly_setup_usd
     
@@ -243,10 +299,11 @@ def generate_bom(
         quantity=quantity,
         line_items=line_items,
         subtotal_usd=subtotal_usd,
-        extended_usd=subtotal_usd,  # Per prompt "extended_usd" means total of extended prices
+        extended_usd=subtotal_usd,
         assembly_setup_usd=assembly_setup_usd,
         total_usd=total_usd,
         missing=missing,
         warnings=warnings,
+        extended_refs=extended_refs,
         generated_at=datetime.now(UTC).isoformat()
     )

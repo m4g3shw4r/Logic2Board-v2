@@ -567,14 +567,30 @@ def cmd_bom(args):
     lines.append("(*) JLCPCB Basic part — no assembly setup fee")
     lines.append("")
     lines.append(f"Subtotal: ${report.subtotal_usd:.4f}")
-    lines.append(f"Assembly setup: ${report.assembly_setup_usd:.2f}")
+    
+    if report.assembly_setup_usd > 0 and report.extended_refs:
+        refs = report.extended_refs
+        if len(refs) > 5:
+            ref_str = ", ".join(refs[:5]) + ", ..."
+        else:
+            ref_str = ", ".join(refs)
+        lines.append(f"Assembly setup: ${report.assembly_setup_usd:.2f} ({len(refs)} Extended: {ref_str})")
+    else:
+        lines.append(f"Assembly setup: ${report.assembly_setup_usd:.2f}")
+        
     lines.append(f"Total: ${report.total_usd:.4f} (qty {report.quantity})")
     lines.append("")
     
     missing_str = ", ".join(report.missing) if report.missing else "none"
     lines.append(f"Missing MPN: {missing_str}")
-    warn_str = ", ".join(report.warnings) if report.warnings else "none"
-    lines.append(f"Warnings: {warn_str}")
+    
+    if report.warnings:
+        lines.append("Warnings:")
+        for w in report.warnings:
+            lines.append(f"  - {w}")
+    else:
+        lines.append("Warnings: none")
+
     
     out_str = "\n".join(lines)
     if args.output:
