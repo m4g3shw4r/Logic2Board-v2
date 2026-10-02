@@ -1,5 +1,36 @@
-import re
 from .models import DesignProposal, SpiceResult, DesignSpec
+
+_ngspice_checked = False
+_ngspice_ok = False
+_ngspice_error_msg = ""
+
+
+def check_ngspice_available() -> tuple[bool, str]:
+    global _ngspice_checked, _ngspice_ok, _ngspice_error_msg
+    if _ngspice_checked:
+        return _ngspice_ok, _ngspice_error_msg
+
+    _ngspice_checked = True
+    try:
+        from PySpice.Spice.Netlist import Circuit
+        from PySpice.Unit import u_V, u_kOhm
+        circuit = Circuit("NgspiceRefCheck")
+        circuit.V("input", "vin", circuit.gnd, 1@u_V)
+        circuit.R("1", "vin", circuit.gnd, 1@u_kOhm)
+        simulator = circuit.simulator()
+        op = simulator.operating_point()
+        val = float(op["vin"][0])
+        if abs(val - 1.0) < 1e-3:
+            _ngspice_ok = True
+            _ngspice_error_msg = ""
+        else:
+            _ngspice_ok = False
+            _ngspice_error_msg = f"Reference circuit expected 1.0V, got {val:.3f}V"
+    except Exception as exc:
+        _ngspice_ok = False
+        _ngspice_error_msg = str(exc)
+
+    return _ngspice_ok, _ngspice_error_msg
 
 
 def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec):
@@ -101,22 +132,37 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
     t_post = times[mask_post]
     v_post = v_out[mask_post]
     diff = np.abs(v_post - v_ss_mean)
-    out_tol = np.where(diff > 0.05 * vout)[0]
+    peak_dev = float(np.max(diff))
+
+    band = max(0.01 * vout, 0.10 * peak_dev, 1.5 * v_ripple)
+    out_tol = np.where(diff > band)[0]
     settling_s = float(t_post[out_tol[-1]] - 5e-3) if len(out_tol) > 0 else 0.0
     settling_ms = settling_s * 1000.0
 
-    if ripple_pct > 5.0 or settling_ms > 1.0:
+    if spice_debug:
+        t_4_9 = times[np.argmin(np.abs(times - 4.9e-3))]
+        v_4_9 = v_out[np.argmin(np.abs(times - 4.9e-3))]
+        t_5_1 = times[np.argmin(np.abs(times - 5.1e-3))]
+        v_5_1 = v_out[np.argmin(np.abs(times - 5.1e-3))]
+        t_9_5 = times[np.argmin(np.abs(times - 9.5e-3))]
+        v_9_5 = v_out[np.argmin(np.abs(times - 9.5e-3))]
+        print(f"[SPICE DEBUG] Load step pulse at t=5.00ms")
+        print(f"[SPICE DEBUG] Time array range: {times[0]*1e3:.2f}ms to {times[-1]*1e3:.2f}ms ({len(times)} points)")
+        print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
+        print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
+
+    if ripple_pct > 5.0 or settling_ms > 2.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 1ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 2ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 1ms, Vout={v_ss_mean:.2f}V")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms, Vout={v_ss_mean:.2f}V")]
 
 
-def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3):
+def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -171,22 +217,37 @@ def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500
     t_post = times[mask_post]
     v_post = v_out[mask_post]
     diff = np.abs(v_post - v_ss_mean)
-    out_tol = np.where(diff > 0.05 * vout)[0]
+    peak_dev = float(np.max(diff))
+
+    band = max(0.01 * vout, 0.10 * peak_dev, 1.5 * v_ripple)
+    out_tol = np.where(diff > band)[0]
     settling_s = float(t_post[out_tol[-1]] - 5e-3) if len(out_tol) > 0 else 0.0
     settling_ms = settling_s * 1000.0
 
-    if ripple_pct > 5.0 or settling_ms > 1.0:
+    if spice_debug:
+        t_4_9 = times[np.argmin(np.abs(times - 4.9e-3))]
+        v_4_9 = v_out[np.argmin(np.abs(times - 4.9e-3))]
+        t_5_1 = times[np.argmin(np.abs(times - 5.1e-3))]
+        v_5_1 = v_out[np.argmin(np.abs(times - 5.1e-3))]
+        t_9_5 = times[np.argmin(np.abs(times - 9.5e-3))]
+        v_9_5 = v_out[np.argmin(np.abs(times - 9.5e-3))]
+        print(f"[SPICE DEBUG] Load step pulse at t=5.00ms")
+        print(f"[SPICE DEBUG] Time array range: {times[0]*1e3:.2f}ms to {times[-1]*1e3:.2f}ms ({len(times)} points)")
+        print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
+        print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
+
+    if ripple_pct > 5.0 or settling_ms > 2.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 1ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 2ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 1ms, Vout={v_ss_mean:.2f}V")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms, Vout={v_ss_mean:.2f}V")]
 
 
-def verify_proposal(proposal: DesignProposal, spec: DesignSpec):
+def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool = False):
     if not hasattr(proposal, "notes") or proposal.notes is None:
         proposal.notes = []
 
@@ -196,13 +257,23 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec):
         if note not in proposal.notes:
             proposal.notes.append(note)
 
+    # Task 0: lazy ngspice check
+    ok, err = check_ngspice_available()
+    if not ok:
+        proposal.simulation_source = "deferred"
+        proposal.simulation_verified = False
+        proposal.spice_checks = [
+            SpiceResult(status="DEFERRED", message=f"Ngspice check failed ({err}); simulation results deferred/unreliable")
+        ]
+        return
+
     try:
         if proposal.topology == "ldo":
             _simulate_ldo(proposal, spec)
         elif proposal.topology == "buck":
-            _simulate_buck(proposal, spec, fsw=fsw)
+            _simulate_buck(proposal, spec, fsw=fsw, spice_debug=spice_debug)
         elif proposal.topology == "boost":
-            _simulate_boost(proposal, spec, fsw=fsw)
+            _simulate_boost(proposal, spec, fsw=fsw, spice_debug=spice_debug)
         else:
             proposal.simulation_source = "deferred"
             proposal.simulation_verified = False

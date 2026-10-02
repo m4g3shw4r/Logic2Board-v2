@@ -60,7 +60,7 @@ def test_vague_hits_do_not_produce_rules(tmp_path):
         extract_and_check_rules(proposal, kb_db_path=str(db_file))
         assert len(proposal.rule_checks) == 1
         rc = proposal.rule_checks[0]
-        assert rc.status == "N/A"
+        assert rc.status in ["DEFERRED", "N/A"]
         assert "No extractable design rules found in KB" in rc.description
         assert rc.citation is None
 

@@ -26,7 +26,7 @@ def generate_pareto_frontier(spec: DesignSpec, candidates: list[PartCandidate], 
         {"cost": -0.1, "efficiency": 1.0, "availability": 0.1, "compactness": 0.1, "simplicity": 0.1},
         {"cost": -0.1, "efficiency": 0.1, "availability": 1.0, "compactness": 0.1, "simplicity": 0.1},
     ]
-    labels = ["Lowest cost", "Highest efficiency", "Best availability"]
+    labels = ["Lowest cost", "Mid-tier cost, JLC basic", "Best availability"]
     
     picked = []
     for wv, label in zip(weight_vectors, labels):

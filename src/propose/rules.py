@@ -64,11 +64,24 @@ def extract_and_check_rules(proposal: DesignProposal, kb_db_path: str = "data/kn
                 sentence = match.group(0).strip()
                 if len(sentence) < 15 or len(sentence) > 200:
                     continue
-                if not any(kw in sentence.lower() for kw in KEYWORDS):
-                    continue
                 norm = " ".join(sentence.lower().split())
                 if norm in seen_sentences:
                     continue
+
+                def _matches_keywords(s: str) -> bool:
+                    s_low = s.lower()
+                    for kw in KEYWORDS:
+                        if kw == "%":
+                            if "%" in s_low:
+                                return True
+                        else:
+                            if re.search(rf"\b{re.escape(kw)}\b", s_low):
+                                return True
+                    return False
+
+                if not _matches_keywords(sentence):
+                    continue
+
                 seen_sentences.add(norm)
                 checks.append(RuleCheck(
                     status="WARN",
@@ -78,7 +91,7 @@ def extract_and_check_rules(proposal: DesignProposal, kb_db_path: str = "data/kn
 
     if not checks:
         checks.append(
-            RuleCheck(status="N/A", description="No extractable design rules found in KB", citation=None)
+            RuleCheck(status="DEFERRED", description="No extractable design rules found in KB for this topology", citation=None)
         )
 
     proposal.rule_checks = checks

@@ -17,7 +17,7 @@ class AdversarialWarning(BaseModel):
     mitigation: str | None = None
 
 class RuleCheck(BaseModel):
-    status: Literal["PASS", "FAIL", "WARN", "N/A"]
+    status: Literal["PASS", "FAIL", "WARN", "N/A", "DEFERRED"]
     description: str
     citation: str | None = None
 
@@ -31,6 +31,7 @@ class DesignProposal(BaseModel):
     pareto_label: str = ""
     topology: str = ""
     rationale: str = ""
+    topology_rationale: str = ""
     evidence_hash: str = ""
     primary_ic_mpn: str
     primary_ic_package: str
