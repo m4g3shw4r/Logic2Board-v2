@@ -66,7 +66,7 @@ def cmd_lookup(args):
         print(f"Error: Database not found at {args.db}", file=sys.stderr)
         sys.exit(1)
     
-    hits = search(query=args.query, db_path=db_path, limit=args.limit, min_score=args.min_score)
+    hits = search(query=args.query, db_path=db_path, limit=args.limit, min_score=args.min_score, related_limit=args.related_limit)
     if args.json:
         _print_json(hits)
         return
@@ -85,10 +85,16 @@ def cmd_lookup(args):
         print(f"    {text.strip()}")
         
         related_chunks = getattr(h, "related_chunks", [])
-        if related_chunks:
-            print("\n    Related:")
+        # Only show related chunks if there's at least one from a different source
+        has_cross_source = any(getattr(r, "source_path", "") != path for r in related_chunks)
+        
+        if related_chunks and has_cross_source:
+            print("\n    Related (cross-source):")
             for r in related_chunks:
                 rc_path = getattr(r, "source_path", "Unknown")
+                # Exclude same source for printing based on user instructions
+                if rc_path == path:
+                    continue
                 rc_kind = getattr(r, "kind", "related")
                 rc_sim = getattr(r, "similarity", 0.0)
                 rc_snippet = getattr(r, "snippet", "")
@@ -649,6 +655,7 @@ def main():
     p_lookup = subparsers.add_parser("lookup", help="Search knowledge base")
     p_lookup.add_argument("query", help="Query string")
     p_lookup.add_argument("--limit", type=int, default=5, help="Result limit")
+    p_lookup.add_argument("--related-limit", type=int, default=3, help="Max related chunks per hit")
     p_lookup.add_argument("--min-score", type=float, default=0.4, help="Minimum score")
     p_lookup.add_argument("--db", default="data/knowledge.db", help="Database path")
     p_lookup.add_argument("--json", action="store_true", help="JSON output")

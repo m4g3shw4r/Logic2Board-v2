@@ -137,11 +137,11 @@ def test_extract_metadata_and_hash_utilities(tmp_path: Path):
 
     # Test metadata pattern
     p1 = Path("EMC for Product Designers (Tim Williams).pdf")
-    t1, a1 = extract_metadata(p1)
-    assert t1 == "EMC for Product Designers"
-    assert a1 == "Tim Williams"
+    m1 = extract_metadata(p1)
+    assert m1.get("title") == "EMC for Product Designers"
+    assert m1.get("author") == "Tim Williams"
 
     p2 = Path("PCB Design Guide - v1.pdf")
-    t2, a2 = extract_metadata(p2)
-    assert t2 == "PCB Design Guide - v1"
-    assert a2 is None
+    m2 = extract_metadata(p2)
+    assert m2.get("title") == "PCB Design Guide - v1"
+    assert m2.get("author") is None

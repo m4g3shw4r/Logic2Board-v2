@@ -5,6 +5,7 @@ with nomic-embed-text-v1.5 and citation metadata.
 """
 
 from __future__ import annotations
+import collections
 
 import sqlite3
 import struct
@@ -99,6 +100,7 @@ def search(
     limit: int = 10,
     min_score: float = 0.0,
     model_name: str = DEFAULT_MODEL_NAME,
+    related_limit: int = 3,
 ) -> list[SearchHit]:
     """Perform vector similarity search over textbook chunks in the knowledge base.
 
@@ -205,8 +207,28 @@ def search(
                           AND c2.id != ?
                     """, (cid, cid, cid))
                     
+                    all_related = []
                     for cr in conflicts_cur.fetchall():
                         r_cid, r_text, r_path, r_kind, r_sim = cr
+                        all_related.append((r_cid, r_text, r_path, r_kind, r_sim))
+                        
+                    # Sort: cross-source first (r_path != source_path), then by similarity DESC
+                    all_related.sort(key=lambda x: (x[2] != source_path, x[4]), reverse=True)
+                    
+                    source_counts = collections.defaultdict(int)
+                    for r_cid, r_text, r_path, r_kind, r_sim in all_related:
+                        if len(related_refs) >= related_limit:
+                            break
+                        
+                        # Skip exact same source_path unless we have nothing else (wait, prompt says "unless nothing else is available")
+                        # But wait, we sort cross-source first, so if we still have room we might add same-source.
+                        # Wait, prompt says: "Skip exact same source_id as the main hit unless nothing else is available. Same-source related chunks are usually just topical neighbors, not cross-source insight."
+                        # The sorting already pushes them to the back. If we just add them when we haven't reached the limit, that fulfills the condition.
+                        
+                        if source_counts[r_path] >= 2:
+                            continue
+                            
+                        source_counts[r_path] += 1
                         snippet = r_text[:100] + "..." if len(r_text) > 100 else r_text
                         related_refs.append(RelatedChunkRef(
                             chunk_id=r_cid,

@@ -464,7 +464,9 @@ def ingest_single_book(
         )
 
     file_hash = file_sha256(pdf_path)
-    title, author = extract_metadata(pdf_path)
+    metadata = extract_metadata(pdf_path)
+    title = metadata.get("title")
+    author = metadata.get("author")
 
     conn = sqlite3.connect(str(db_path))
     init_db(conn, model_name=model_name)

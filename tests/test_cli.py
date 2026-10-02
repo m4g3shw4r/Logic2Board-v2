@@ -23,7 +23,7 @@ def test_cli_info():
 def test_cli_lookup():
     if not Path("data/knowledge.db").exists():
         pytest.skip("No knowledge.db")
-    res = run_l2b("lookup", "decoupling capacitor", "--limit", "2")
+    res = run_l2b("lookup", "decoupling capacitor", "--limit", "2", "--related-limit", "1")
     assert res.returncode == 0
     assert "score" in res.stdout
 
