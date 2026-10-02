@@ -5,6 +5,7 @@ and EasyEDA component symbols/footprints.
 """
 
 from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from src.kicad.sexpr import SExprNode, format_sexpr
@@ -50,12 +51,10 @@ PIN_TYPE_MAP: dict[str, str] = {
 
 class EasyedaParseError(Exception):
     """Raised when EasyEDA JSON data is missing or malformed."""
-    pass
 
 
 class ConversionError(Exception):
     """Raised when conversion to KiCad S-expression fails."""
-    pass
 
 
 class ConversionResult(BaseModel):
@@ -76,7 +75,7 @@ def _atom(val: Any) -> SExprNode:
     return SExprNode(value=str(val))
 
 
-def _list(*items: SExprNode | str | int | float) -> SExprNode:
+def _list(*items: SExprNode | str | float) -> SExprNode:
     node_list: list[SExprNode] = []
     for it in items:
         if isinstance(it, SExprNode):
@@ -603,7 +602,7 @@ def _parse_footprint_pad(
                 _list(_atom("at"), _atom(kicad_x), _atom(kicad_y), _atom(kicad_rot)) if kicad_rot != 0 else _list(_atom("at"), _atom(kicad_x), _atom(kicad_y)),
                 _list(_atom("size"), _atom(size_w), _atom(size_h)),
                 _list(_atom("drill"), _atom(drill_dia)),
-                _list(_atom("layers"), *[_atom(l) for l in layers]),
+                _list(_atom("layers"), *[_atom(line) for line in layers]),
             )
         else:
             pad_type = "smd"
@@ -619,7 +618,7 @@ def _parse_footprint_pad(
                 _atom(kicad_shape),
                 _list(_atom("at"), _atom(kicad_x), _atom(kicad_y), _atom(kicad_rot)) if kicad_rot != 0 else _list(_atom("at"), _atom(kicad_x), _atom(kicad_y)),
                 _list(_atom("size"), _atom(size_w), _atom(size_h)),
-                _list(_atom("layers"), *[_atom(l) for l in layers]),
+                _list(_atom("layers"), *[_atom(line) for line in layers]),
             )
 
         return pad_node, is_thru_hole

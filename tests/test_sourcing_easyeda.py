@@ -6,7 +6,6 @@ verifies symbol/footprint JSON structures, and checks caching and fixture integr
 
 import time
 from pathlib import Path
-import pytest
 
 from src.core.transactions import sha256_bytes
 from src.sourcing.cache import SourcingCache

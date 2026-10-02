@@ -9,10 +9,10 @@ from __future__ import annotations
 import sqlite3
 import struct
 from pathlib import Path
-from typing import Any
-from pydantic import BaseModel, Field
 
 import sqlite_vec
+from pydantic import BaseModel, Field
+
 from src.knowledge.ingest import (
     DEFAULT_MODEL_NAME,
     QUERY_PREFIX,
@@ -22,7 +22,6 @@ from src.knowledge.ingest import (
 
 class EmbeddingModelMismatchError(Exception):
     """Raised when the database embedding model differs from the current model."""
-    pass
 
 
 class SearchHit(BaseModel):

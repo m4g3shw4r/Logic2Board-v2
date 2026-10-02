@@ -15,9 +15,9 @@ import sys
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pypdf
 import sqlite_vec
@@ -524,7 +524,7 @@ def ingest_single_book(
             error="No extractable text chunks found in document",
         )
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
 
     if book_id is None:
         cur = conn.execute(

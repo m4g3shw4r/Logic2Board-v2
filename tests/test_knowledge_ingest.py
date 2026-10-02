@@ -5,18 +5,14 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from pathlib import Path
+
 import pytest
-import sqlite_vec
 
 from src.knowledge.ingest import (
     DEFAULT_MODEL_NAME,
-    BookIngestionResult,
-    TextChunk,
     _detect_header,
     chunk_book_pages,
-    file_sha256,
     get_tokenizer,
-    ingest_books,
     ingest_single_book,
     init_db,
 )

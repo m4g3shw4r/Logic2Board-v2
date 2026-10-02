@@ -6,6 +6,7 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings",
     "httpx",
+    "einops",
     "sqlite-vec",
     "sentence-transformers",
     "pypdf",
@@ -19,3 +20,19 @@ dependencies = [
 testpaths = ["tests"]
 python_files = "test_*.py"
 addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+# Only essential rules: real bugs and import hygiene
+select = ["E", "F", "W", "I"]
+ignore = [
+    "E501",  # Line length is advisory
+    "W291",  # Trailing whitespace is cosmetic
+    "W293",  # Blank line with whitespace
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F841"]

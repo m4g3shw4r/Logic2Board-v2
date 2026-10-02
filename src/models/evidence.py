@@ -12,11 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
-from typing import Annotated, Any, Literal, Optional, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 
-from src.models.maturity import MaturityState
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 HEX_PATTERN = re.compile(r"^[a-f0-9]{64}$", re.IGNORECASE)
 ISO_DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T.*)?$")
@@ -59,22 +58,22 @@ class SupplierClaim(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
-    package_code: Optional[str] = Field(
+    package_code: str | None = Field(
         default=None,
         alias="packageCode",
         description="Declared package code (e.g. SOT-23-5, 1206)",
     )
-    pin_count: Optional[int] = Field(
+    pin_count: int | None = Field(
         default=None,
         alias="pinCount",
         description="Declared physical pin count",
     )
-    pin_assignment: Optional[str] = Field(
+    pin_assignment: str | None = Field(
         default=None,
         alias="pinAssignment",
         description="Pinout mapping description",
     )
-    nominal_capacitance: Optional[str] = Field(
+    nominal_capacitance: str | None = Field(
         default=None,
         alias="nominalCapacitance",
         description="Nominal capacitance rating",
@@ -87,7 +86,7 @@ class DatasheetCitation(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
     id: str = Field(description="Unique citation identifier")
-    url: Optional[str] = Field(default=None, description="Datasheet or web locator URL")
+    url: str | None = Field(default=None, description="Datasheet or web locator URL")
     retrieved_at: str = Field(
         alias="retrievedAt",
         description="ISO date string of citation retrieval",
@@ -95,7 +94,7 @@ class DatasheetCitation(BaseModel):
     locator: str = Field(
         description="Specific page, section, or diagram reference in document",
     )
-    claims: Optional[SupplierClaim | dict[str, Any]] = Field(
+    claims: SupplierClaim | dict[str, Any] | None = Field(
         default=None,
         description="Verified or claimed component attributes",
     )
@@ -119,7 +118,7 @@ class ReviewerSignoff(BaseModel):
         default="reviewed",
         description="Review approval state",
     )
-    scope: Optional[str] = Field(
+    scope: str | None = Field(
         default=None,
         description="Review scope (e.g. pin assignment and operating envelope)",
     )
@@ -169,30 +168,30 @@ class SourcingObservation(BaseModel):
         alias="observedAt",
         description="Timestamp observation was recorded",
     )
-    expires_at: Optional[str] = Field(
+    expires_at: str | None = Field(
         default=None,
         alias="expiresAt",
         description="Timestamp when quote/availability expires",
     )
-    region: Optional[str] = Field(default=None, description="Distributor region")
-    quantity_break: Optional[int] = Field(
+    region: str | None = Field(default=None, description="Distributor region")
+    quantity_break: int | None = Field(
         default=None,
         alias="quantityBreak",
         description="Price tier quantity",
     )
-    currency: Optional[str] = Field(default=None, description="Currency code (e.g. USD, INR)")
-    price: Optional[float] = Field(default=None, description="Unit price at quantity break")
-    stock_state: Optional[str] = Field(
+    currency: str | None = Field(default=None, description="Currency code (e.g. USD, INR)")
+    price: float | None = Field(default=None, description="Unit price at quantity break")
+    stock_state: str | None = Field(
         default=None,
         alias="stockState",
         description="Distributor stock availability state",
     )
-    lead_time_state: Optional[str] = Field(
+    lead_time_state: str | None = Field(
         default=None,
         alias="leadTimeState",
         description="Distributor lead time state",
     )
-    source: Optional[str] = Field(default=None, description="Sourcing URL or distributor API")
+    source: str | None = Field(default=None, description="Sourcing URL or distributor API")
 
 
 class PartEvidence(BaseModel):
@@ -321,14 +320,14 @@ class EvidenceValidationResult(BaseModel):
     status: Literal["pass", "insufficient_evidence", "error"]
     mapping_status: Literal["pass", "error"] = Field(alias="mappingStatus")
     findings: list[EvidenceFinding] = Field(default_factory=list)
-    evidence_hash: Optional[str] = Field(default=None, alias="evidenceHash")
+    evidence_hash: str | None = Field(default=None, alias="evidenceHash")
 
 
 def _finding(
     code: str,
     state: str,
     message: str,
-    entities: Optional[list[str]] = None,
+    entities: list[str] | None = None,
 ) -> EvidenceFinding:
     severity = "warning" if state == "verified" else "error"
     return EvidenceFinding(
@@ -344,7 +343,7 @@ def _fail(
     findings: list[EvidenceFinding],
     code: str,
     message: str,
-    entities: Optional[list[str]] = None,
+    entities: list[str] | None = None,
 ) -> None:
     findings.append(_finding(code, "blocked", message, entities))
 
@@ -494,7 +493,7 @@ def _validate_single_part(
                 exp_str = str(obs["expiresAt"]).replace("Z", "+00:00")
                 exp_dt = datetime.fromisoformat(exp_str)
                 if exp_dt.tzinfo is None:
-                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                    exp_dt = exp_dt.replace(tzinfo=UTC)
                 if exp_dt < now:
                     _fail(findings, "sourcing_stale", "Commercial evidence is expired", [ref])
             except (ValueError, TypeError):
@@ -516,14 +515,14 @@ def _validate_single_part(
 
 def validate_evidence(
     input_data: Any,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> EvidenceValidationResult:
     """Validate full part evidence input against design records.
 
     Matches validatePartEvidence from legacy part-evidence.mjs.
     """
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
     # Convert Pydantic models to dict if needed
     if isinstance(input_data, BaseModel):

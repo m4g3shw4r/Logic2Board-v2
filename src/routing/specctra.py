@@ -10,21 +10,19 @@ Bridges between KiCad's native PCB format and Specctra:
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import time
-from typing import Any, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pathlib import Path
+from typing import Any
 
 import pcbnew
+from pydantic import BaseModel, ConfigDict, Field
 
-from src.kicad.cli import DrcResult, run_pcb_drc
+from src.kicad.cli import run_pcb_drc
 from src.kicad.reader import read_file
 from src.routing.freerouting import (
-    FreeroutingNotFoundError,
     FreeroutingOptions,
     FreeroutingResult,
     run_freerouting,
@@ -42,14 +40,14 @@ class RoutingOutcome(BaseModel):
         alias="freeroutingResult",
         description="Freerouting subprocess execution metrics",
     )
-    drc_result: Optional[dict[str, Any]] = Field(
+    drc_result: dict[str, Any] | None = Field(
         default=None,
         alias="drcResult",
         description="Post-routing KiCad DRC summary",
     )
     tracks_count: int = Field(default=0, alias="tracksCount", description="Number of routed tracks in board")
     duration_seconds: float = Field(alias="durationSeconds", description="Total cycle time in seconds")
-    detail: Optional[str] = Field(default=None, description="Diagnostic notes or failure explanation")
+    detail: str | None = Field(default=None, description="Diagnostic notes or failure explanation")
 
 
 def export_dsn(pcb_path: Path | str, dsn_path: Path | str) -> None:
@@ -170,7 +168,7 @@ def refill_zones(pcb_path: Path | str) -> None:
                     "--save-board",
                     str(target),
                 ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30)
                 if proc.returncode == 0:
                     # Clean up any sidecar report
                     target.with_suffix(".kicad_prl").unlink(missing_ok=True)
@@ -191,9 +189,9 @@ def refill_zones(pcb_path: Path | str) -> None:
 
 def roundtrip_routing(
     pcb_path: Path | str,
-    freerouting_jar: Optional[Path | str] = None,
-    output_path: Optional[Path | str] = None,
-    options: Optional[FreeroutingOptions] = None,
+    freerouting_jar: Path | str | None = None,
+    output_path: Path | str | None = None,
+    options: FreeroutingOptions | None = None,
 ) -> RoutingOutcome:
     """Execute complete autorouting pipeline: export DSN -> route -> import SES -> refill -> DRC.
 
@@ -259,7 +257,7 @@ def roundtrip_routing(
             pass
 
         # 6. Run DRC
-        drc_summary: Optional[dict[str, Any]] = None
+        drc_summary: dict[str, Any] | None = None
         drc_success = True
         try:
             drc_res = run_pcb_drc(target_pcb)

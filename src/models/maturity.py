@@ -10,7 +10,7 @@ Ports and extends maturity logic from legacy Logic2Board:
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 
 class MaturityLevel(str, Enum):
@@ -51,7 +51,6 @@ DESIGN_STAGES: list[str] = [s.value for s in DesignStage]
 class MaturityTransitionError(ValueError):
     """Raised when an illegal maturity level transition is attempted."""
 
-    pass
 
 
 # Allowed direct forward and regression transitions
@@ -93,7 +92,7 @@ def can_transition(
 def validate_transition(
     current: MaturityLevel | str,
     target: MaturityLevel | str,
-    prerequisites: Optional[dict[str, Any]] = None,
+    prerequisites: dict[str, Any] | None = None,
 ) -> None:
     """Validate whether a transition from current to target level is valid.
 
@@ -185,7 +184,7 @@ def classify_maturity(
     symbols_count = len(getattr(schematic, "symbols", []) or []) if schematic else 0
     footprints_count = len(getattr(board, "footprints", []) or []) if board else 0
 
-    stage: Optional[str] = "schematic_only" if symbols_count > 0 else None
+    stage: str | None = "schematic_only" if symbols_count > 0 else None
 
     rec_status = getattr(reconciliation, "status", None)
     rec_matches = getattr(reconciliation, "matches", []) or []

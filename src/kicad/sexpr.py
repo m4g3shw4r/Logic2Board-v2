@@ -12,8 +12,7 @@ Supports:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 
 NUMERIC_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$", re.IGNORECASE)
 
@@ -27,8 +26,8 @@ class SExprNode:
     Offsets (start, end) are 0-based character offsets in the input string.
     """
 
-    items: Optional[list[SExprNode]] = None
-    value: Optional[str] = None
+    items: list[SExprNode] | None = None
+    value: str | None = None
     start: int = 0
     end: int = 0
 
@@ -65,7 +64,7 @@ def parse_sexpression(
         raise SyntaxError("Input exceeds parser size limit")
 
     stack: list[SExprNode] = []
-    root: Optional[SExprNode] = None
+    root: SExprNode | None = None
     count = 0
     i = 1 if text.startswith("\ufeff") else 0
     length = len(text)
@@ -165,14 +164,14 @@ def parse_sexpression(
 
 
 # Query helpers matching legacy JS API
-def tag(node: Optional[SExprNode]) -> Optional[str]:
+def tag(node: SExprNode | None) -> str | None:
     """Return the first atom token of a list node (e.g. 'kicad_pcb')."""
     if node and node.items and node.items[0].is_atom:
         return node.items[0].value
     return None
 
 
-def children(node: Optional[SExprNode], name: Optional[str] = None) -> list[SExprNode]:
+def children(node: SExprNode | None, name: str | None = None) -> list[SExprNode]:
     """Return child list nodes, optionally filtering by tag name."""
     if not node or not node.items:
         return []
@@ -182,20 +181,20 @@ def children(node: Optional[SExprNode], name: Optional[str] = None) -> list[SExp
     ]
 
 
-def child(node: Optional[SExprNode], name: Optional[str] = None) -> Optional[SExprNode]:
+def child(node: SExprNode | None, name: str | None = None) -> SExprNode | None:
     """Return the first child list node matching name."""
     res = children(node, name)
     return res[0] if res else None
 
 
-def atoms(node: Optional[SExprNode]) -> list[str]:
+def atoms(node: SExprNode | None) -> list[str]:
     """Return values of atom children after the initial tag."""
     if not node or not node.items:
         return []
     return [item.value for item in node.items[1:] if item.is_atom and item.value is not None]
 
 
-def scalar(node: Optional[SExprNode], name: str) -> Optional[str]:
+def scalar(node: SExprNode | None, name: str) -> str | None:
     """Return the first atom of child(node, name)."""
     c = child(node, name)
     if not c:
@@ -204,7 +203,7 @@ def scalar(node: Optional[SExprNode], name: str) -> Optional[str]:
     return val_atoms[0] if val_atoms else None
 
 
-def numeric(value: Optional[str]) -> Optional[float]:
+def numeric(value: str | None) -> float | None:
     """Parse numeric float from string safely, returning None if invalid."""
     if not isinstance(value, str) or not NUMERIC_RE.match(value.strip()):
         return None

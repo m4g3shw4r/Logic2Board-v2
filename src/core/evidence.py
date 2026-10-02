@@ -7,14 +7,19 @@ Supports deterministic manifest ID calculation and bidirectional freshness verif
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import hashlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Literal, Optional, Union
+from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.core.transactions import canonical_roots, sha256_bytes, stable_json, transaction_paths
+from src.core.transactions import (
+    canonical_roots,
+    sha256_bytes,
+    stable_json,
+    transaction_paths,
+)
 
 
 class Artifact(BaseModel):
@@ -52,13 +57,13 @@ class EvidenceManifest(BaseModel):
     inputs: list[Input] = Field(description="List of verified source inputs")
     created_at: str = Field(alias="createdAt", description="ISO-8601 creation timestamp")
     toolchain: dict[str, Any] = Field(default_factory=dict, description="Toolchain versions and configurations")
-    signature: Optional[str] = Field(default=None, description="Optional cryptographic signature")
+    signature: str | None = Field(default=None, description="Optional cryptographic signature")
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     # Legacy manifest compatibility fields
-    transaction_id: Optional[str] = Field(default=None, alias="transactionId")
-    plan_id: Optional[str] = Field(default=None, alias="planId")
-    manifest_hash: Optional[str] = Field(default=None, alias="manifestHash")
+    transaction_id: str | None = Field(default=None, alias="transactionId")
+    plan_id: str | None = Field(default=None, alias="planId")
+    manifest_hash: str | None = Field(default=None, alias="manifestHash")
 
 
 class FreshnessResult(BaseModel):
@@ -79,7 +84,7 @@ class FreshnessResult(BaseModel):
         alias="staleInputs",
         description="Paths of inputs whose current hashes diverge",
     )
-    detail: Optional[str] = Field(default=None, description="Explanation of stale or invalid status")
+    detail: str | None = Field(default=None, description="Explanation of stale or invalid status")
 
     @property
     def state(self) -> str:
@@ -87,7 +92,7 @@ class FreshnessResult(BaseModel):
         return self.status
 
     @property
-    def reason(self) -> Optional[str]:
+    def reason(self) -> str | None:
         """Compatibility property for legacy test messages."""
         return self.detail
 
@@ -123,14 +128,14 @@ def compute_manifest_id(
 def create_manifest(
     artifacts: list[Artifact],
     inputs: list[Input],
-    toolchain: Optional[dict[str, Any]] = None,
-    created_at: Optional[str] = None,
-    signature: Optional[str] = None,
+    toolchain: dict[str, Any] | None = None,
+    created_at: str | None = None,
+    signature: str | None = None,
 ) -> EvidenceManifest:
     """Create a deterministic evidence manifest binding outputs to inputs and toolchain."""
     tc = toolchain or {}
     manifest_id = compute_manifest_id(artifacts, inputs, tc)
-    now_iso = created_at or datetime.now(timezone.utc).isoformat()
+    now_iso = created_at or datetime.now(UTC).isoformat()
 
     return EvidenceManifest(
         schema_version=1,
@@ -145,8 +150,8 @@ def create_manifest(
 
 def verify_manifest(
     manifest: EvidenceManifest | dict[str, Any],
-    current_files: Optional[dict[str, Union[str, bytes, Path]]] = None,
-    current_output_hash: Optional[str] = None,
+    current_files: dict[str, str | bytes | Path] | None = None,
+    current_output_hash: str | None = None,
 ) -> FreshnessResult:
     """Verify cryptographic integrity and current on-disk freshness of an evidence manifest."""
     # Handle dict input (e.g. legacy manifest)
@@ -216,11 +221,11 @@ def verify_manifest(
 
 def create_evidence_manifest(
     transaction: dict[str, Any],
-    options: Optional[dict[str, Any]] = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Produce legacy l2b.evidence-manifest.v1 manifest from transaction record."""
     options = options or {}
-    created_at = options.get("createdAt", datetime.now(timezone.utc).isoformat())
+    created_at = options.get("createdAt", datetime.now(UTC).isoformat())
     current_source_hash = options.get("currentSourceHash")
 
     if (
@@ -292,8 +297,8 @@ def create_evidence_manifest(
 
 def verify_evidence_freshness(
     manifest: dict[str, Any],
-    options: Optional[dict[str, Any]] = None,
-    current_output_hash: Optional[str] = None,
+    options: dict[str, Any] | None = None,
+    current_output_hash: str | None = None,
 ) -> FreshnessResult:
     """Verify legacy evidence manifest freshness against current output hash."""
     options = options or {}
@@ -324,7 +329,7 @@ def verify_evidence_freshness(
 
 def emit_transaction_evidence(
     transaction_id: str,
-    options: Optional[dict[str, Any]] = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Emit transaction evidence manifest, saving record to .l2b/evidence/."""
     options = options or {}
@@ -342,7 +347,7 @@ def emit_transaction_evidence(
     source_path = Path(tx_data["sourcePath"])
 
     current_hash = sha256_bytes(source_path.read_bytes()) if source_path.exists() else None
-    created_at = clock() if clock else datetime.now(timezone.utc).isoformat()
+    created_at = clock() if clock else datetime.now(UTC).isoformat()
 
     manifest = create_evidence_manifest(
         tx_data,

@@ -78,7 +78,6 @@ __all__ = [
     "TTL_SPECS",
     # Clients
     "LcscClient",
-    "EasyedaComponent",
     "fetch_easyeda_component",
     "MouserClient",
     "OctopartClient",

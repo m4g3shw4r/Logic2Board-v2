@@ -5,17 +5,12 @@ error capture resilience, and to_part_evidence transformation.
 """
 
 from pathlib import Path
-from unittest.mock import MagicMock
-import pytest
 
 from src.core.transactions import sha256_bytes
 from src.models.evidence import PartEvidence
 from src.sourcing.aggregator import (
     AggregateSearchResult,
     PartAggregator,
-    find_part_by_mpn,
-    search_all,
-    select_best_part,
     to_part_evidence,
 )
 from src.sourcing.base import MouserApiError, PartSource

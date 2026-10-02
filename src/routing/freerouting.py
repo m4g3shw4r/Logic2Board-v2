@@ -11,25 +11,24 @@ Runs the Freerouting autorouter as an isolated subprocess:
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import shutil
 import signal
 import subprocess
 import time
-from typing import Any, Optional, Union
 import uuid
+from pathlib import Path
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class FreeroutingNotFoundError(FileNotFoundError):
     """Raised when Freerouting JAR or executable cannot be located."""
-    pass
 
 
 class FreeroutingExecutionError(RuntimeError):
     """Raised when Freerouting execution fails or produces corrupt output."""
-    pass
 
 
 class FreeroutingOptions(BaseModel):
@@ -37,7 +36,7 @@ class FreeroutingOptions(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    jar_path: Optional[Union[str, Path]] = Field(
+    jar_path: str | Path | None = Field(
         default=None,
         alias="jarPath",
         description="Explicit path to freerouting.jar or wrapper executable",
@@ -68,14 +67,14 @@ class FreeroutingResult(BaseModel):
     stderr: str = Field(description="Captured standard error")
     duration_seconds: float = Field(alias="durationSeconds", description="Execution duration in seconds")
     success: bool = Field(description="Whether routing completed and valid SES was produced")
-    routing_summary: Optional[dict[str, Any]] = Field(
+    routing_summary: dict[str, Any] | None = Field(
         default=None,
         alias="routingSummary",
         description="Parsed routing statistics (score, unrouted count, violations count)",
     )
 
 
-def discover_freerouting_jar(explicit_path: Optional[str | Path] = None) -> Path:
+def discover_freerouting_jar(explicit_path: str | Path | None = None) -> Path:
     """Discover Freerouting JAR or wrapper executable using a prioritized search chain.
 
     Priority:
@@ -128,7 +127,7 @@ def discover_freerouting_jar(explicit_path: Optional[str | Path] = None) -> Path
     )
 
 
-def parse_routing_summary(text: str) -> Optional[dict[str, Any]]:
+def parse_routing_summary(text: str) -> dict[str, Any] | None:
     """Parse Freerouting standard output for final score and routing metrics."""
     match = re.search(
         r"(?:final score:?|score of)\s*([0-9.]+)\s*\(([0-9]+)\s+unrouted\s+and\s+([0-9]+)\s+violations\)",
@@ -147,7 +146,7 @@ def parse_routing_summary(text: str) -> Optional[dict[str, Any]]:
 def run_freerouting(
     dsn_path: Path | str,
     output_ses_path: Path | str,
-    options: Optional[FreeroutingOptions] = None,
+    options: FreeroutingOptions | None = None,
 ) -> FreeroutingResult:
     """Run Freerouting autorouter subprocess on a Specctra DSN file to produce an SES file.
 

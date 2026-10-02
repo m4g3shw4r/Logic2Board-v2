@@ -9,9 +9,10 @@ from __future__ import annotations
 import os
 import time
 from typing import Any
+
 import httpx
 
-from src.sourcing.base import PartSource, ProviderNotConfiguredError, RateLimiter
+from src.sourcing.base import PartSource, RateLimiter
 from src.sourcing.cache import (
     TTL_PART_DETAIL,
     TTL_STOCK_PRICING,

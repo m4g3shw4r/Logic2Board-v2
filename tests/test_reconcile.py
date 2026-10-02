@@ -18,7 +18,6 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import pytest
 
 from src.models.ir import (
     Board,
@@ -28,7 +27,6 @@ from src.models.ir import (
     Footprint,
     Layer,
     NetMember,
-    Observation,
     Outline,
     Pad,
     Pin,
@@ -44,9 +42,6 @@ from src.models.ir import (
 from src.models.maturity import MaturityState
 from src.verification.reconcile import (
     check_footprint_library_ids,
-    check_net_parity,
-    check_pin_pad_parity,
-    check_references,
     reconcile,
 )
 

@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Literal, Optional, Union
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.kicad.reader import read_file
-from src.models.ir import Board, Circuit, Point, Track, Via
+from src.models.ir import Board, Circuit, Point
 
 
 class NetLength(BaseModel):
@@ -125,7 +126,7 @@ def calculate_arc_length(start: Point, mid: Point, end: Point) -> float:
     return radius * sweep
 
 
-def _extract_board(source: Union[Circuit, Board, Path, str]) -> Optional[Board]:
+def _extract_board(source: Circuit | Board | Path | str) -> Board | None:
     """Helper to extract or read a Board model from various input formats."""
     if isinstance(source, Circuit):
         return source.board
@@ -137,7 +138,7 @@ def _extract_board(source: Union[Circuit, Board, Path, str]) -> Optional[Board]:
     return None
 
 
-def analyze_net_lengths(circuit: Union[Circuit, Board, Path, str]) -> NetLengthReport:
+def analyze_net_lengths(circuit: Circuit | Board | Path | str) -> NetLengthReport:
     """Analyze all tracks and vias on the board to compute comprehensive routing metrics.
 
     Args:
@@ -227,7 +228,7 @@ def analyze_net_lengths(circuit: Union[Circuit, Board, Path, str]) -> NetLengthR
 
 
 def analyze_differential_pairs(
-    circuit: Union[Circuit, Board, Path, str],
+    circuit: Circuit | Board | Path | str,
     pairs: list[tuple[str, str]],
     tolerance_mm: float = 0.1,
 ) -> list[DifferentialPairReport]:
@@ -279,7 +280,7 @@ def analyze_differential_pairs(
 
 
 def find_impedance_controlled_nets(
-    circuit: Union[Circuit, Board, Path, str],
+    circuit: Circuit | Board | Path | str,
     min_length_mm: float = 10.0,
 ) -> list[str]:
     """Heuristic identification of nets requiring controlled impedance routing.

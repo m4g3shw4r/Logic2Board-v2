@@ -8,7 +8,8 @@ Matches src/models/ir-v1.schema.json and provides validation for:
 
 from __future__ import annotations
 
-from typing import Any, Generic, Literal, Optional, TypeVar, Union
+from typing import Any, Generic, Literal, TypeVar
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.models.maturity import MaturityState
@@ -42,7 +43,7 @@ class Point(BaseModel):
 
     x: float = Field(description="X coordinate in millimeters")
     y: float = Field(description="Y coordinate in millimeters")
-    rotation: Optional[float] = Field(
+    rotation: float | None = Field(
         default=None,
         description="Rotation angle in degrees",
     )
@@ -84,7 +85,7 @@ class Observation(BaseModel, Generic[T]):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    value: Optional[T] = Field(
+    value: T | None = Field(
         default=None,
         description="Observed value or null if absent/unknown",
     )
@@ -110,9 +111,9 @@ class Observation(BaseModel, Generic[T]):
 
 
 def observation(
-    value: Optional[T] = None,
-    state: Optional[MaturityState | str] = None,
-    provenance: Optional[list[Provenance]] = None,
+    value: T | None = None,
+    state: MaturityState | str | None = None,
+    provenance: list[Provenance] | None = None,
 ) -> Observation[T]:
     """Helper factory for creating Observation instances."""
     if state is None:
@@ -152,7 +153,6 @@ class Finding(BaseModel):
 class DrcFinding(Finding):
     """Design Rule Check or Electrical Rule Check finding."""
 
-    pass
 
 
 class Source(BaseModel):
@@ -166,37 +166,37 @@ class Source(BaseModel):
         description="SHA-256 hex digest of source file contents",
     )
     format: str = Field(description="Source file format name")
-    format_version: Optional[str] = Field(
+    format_version: str | None = Field(
         default=None,
         alias="formatVersion",
         description="Format version string or null",
     )
-    adapter: Optional[dict[str, Any]] = Field(
+    adapter: dict[str, Any] | None = Field(
         default=None,
         description="Adapter configuration and capabilities",
     )
-    generator: Optional[str] = Field(default=None, description="Generating tool name")
-    generator_version: Optional[str] = Field(
+    generator: str | None = Field(default=None, description="Generating tool name")
+    generator_version: str | None = Field(
         default=None,
         alias="generatorVersion",
         description="Generating tool version",
     )
-    native_tool_version: Optional[str] = Field(
+    native_tool_version: str | None = Field(
         default=None,
         alias="nativeToolVersion",
         description="Native EDA tool version",
     )
-    validation_path: Optional[str] = Field(
+    validation_path: str | None = Field(
         default=None,
         alias="validationPath",
         description="Validation execution path",
     )
-    derived_from: Optional[list[dict[str, Any]]] = Field(
+    derived_from: list[dict[str, Any]] | None = Field(
         default=None,
         alias="derivedFrom",
         description="Parent sources this source was derived from",
     )
-    invocation: Optional[dict[str, Any]] = Field(
+    invocation: dict[str, Any] | None = Field(
         default=None,
         description="CLI invocation details used to generate this source",
     )
@@ -226,8 +226,8 @@ class Instance(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    project: Optional[str] = Field(default=None, description="Project identifier")
-    path: Optional[str] = Field(default=None, description="Hierarchical sheet path")
+    project: str | None = Field(default=None, description="Project identifier")
+    path: str | None = Field(default=None, description="Hierarchical sheet path")
     reference: Observation[str] = Field(description="Instance reference designator")
     unit: Observation[float] = Field(description="Sub-unit index number")
     provenance: list[Provenance] = Field(
@@ -263,7 +263,7 @@ class Symbol(BaseModel):
         alias="pinInventory",
         description="Whether all pins for this component are accounted for",
     )
-    position: Optional[Observation[Point]] = Field(
+    position: Observation[Point] | None = Field(
         default=None,
         description="Symbol schematic position coordinates",
     )
@@ -539,11 +539,11 @@ class Outline(BaseModel):
         description="Source provenance traces",
     )
     layer: Observation[str] = Field(description="Outline layer (normally Edge.Cuts)")
-    start: Optional[Observation[Point]] = Field(
+    start: Observation[Point] | None = Field(
         default=None,
         description="Start coordinate",
     )
-    end: Optional[Observation[Point]] = Field(
+    end: Observation[Point] | None = Field(
         default=None,
         description="End coordinate",
     )
@@ -557,7 +557,7 @@ class Outline(BaseModel):
     )
     kind: str = Field(description="Shape kind (rect, segment, arc, circle)")
     raw: RawConstruct = Field(description="Raw KiCad construct")
-    geometry_supported: Optional[bool] = Field(
+    geometry_supported: bool | None = Field(
         default=None,
         alias="geometrySupported",
         description="Whether geometry format is fully supported",
@@ -619,16 +619,16 @@ class Component(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     reference: str = Field(description="Reference designator (e.g. U1, C1, R1)")
-    value: Optional[str] = Field(default=None, description="Component value/rating")
-    footprint: Optional[str] = Field(default=None, description="Assigned footprint identifier")
-    library_id: Optional[str] = Field(
+    value: str | None = Field(default=None, description="Component value/rating")
+    footprint: str | None = Field(default=None, description="Assigned footprint identifier")
+    library_id: str | None = Field(
         default=None,
         alias="libraryId",
         description="Symbol library identifier",
     )
-    manufacturer: Optional[str] = Field(default=None, description="Manufacturer name")
-    mpn: Optional[str] = Field(default=None, description="Manufacturer part number")
-    package_code: Optional[str] = Field(
+    manufacturer: str | None = Field(default=None, description="Manufacturer name")
+    mpn: str | None = Field(default=None, description="Manufacturer part number")
+    package_code: str | None = Field(
         default=None,
         alias="packageCode",
         description="Package code (e.g. 1206, SOT-23-5)",
@@ -651,11 +651,11 @@ class Circuit(BaseModel):
         default_factory=list,
         description="Source input files and adapter metadata",
     )
-    schematic: Optional[Schematic] = Field(
+    schematic: Schematic | None = Field(
         default=None,
         description="Schematic design data or null",
     )
-    board: Optional[Board] = Field(
+    board: Board | None = Field(
         default=None,
         description="Board layout data or null",
     )
@@ -706,7 +706,7 @@ class Circuit(BaseModel):
         return result
 
     @model_validator(mode="after")
-    def validate_circuit_consistency(self) -> "Circuit":
+    def validate_circuit_consistency(self) -> Circuit:
         """Run structural consistency validators across schematic and board."""
         self._validate_unique_references()
         self._validate_net_membership()

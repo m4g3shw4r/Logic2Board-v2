@@ -20,7 +20,6 @@ from src.sourcing.types import (
 class SourcingError(Exception):
     """Base exception for all component sourcing errors."""
 
-    pass
 
 
 class ProviderNotConfiguredError(SourcingError):

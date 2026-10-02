@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+
 import httpx
 
 from src.sourcing.base import PartSource, RateLimiter
@@ -282,7 +283,7 @@ class LcscClient(PartSource):
         code = res.get("productCode")
         mpn = res.get("productModel")
         if not code or not mpn:
-            raise ValueError(f"Invalid LCSC detail payload: missing productCode or productModel")
+            raise ValueError("Invalid LCSC detail payload: missing productCode or productModel")
 
         mfr = res.get("brandNameEn") or res.get("brandName") or "Unknown"
         package_code = res.get("encapStandard") or ""

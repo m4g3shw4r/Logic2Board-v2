@@ -14,33 +14,24 @@ and covers:
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import tempfile
 import time
+from pathlib import Path
+
 import pytest
 
 from src.core.transactions import (
-    ApplyResult,
-    FileLock,
     FileMutation,
-    LockError,
     PathConfinementError,
-    TransactionError,
-    TransactionPlan,
     apply_mutation,
     apply_transaction,
-    canonical_roots,
-    canonical_source,
     plan_from_identifier,
-    plan_identifier,
     plan_transaction,
     preview_mutation,
     rollback_mutation,
-    rollback_transaction,
     sha256_bytes,
     validate_path_syntax,
 )

@@ -12,9 +12,9 @@ Covers:
 from __future__ import annotations
 
 import hashlib
-import os
-from pathlib import Path
 import shutil
+from pathlib import Path
+
 import pytest
 
 from src.kicad.reader import read_file
@@ -23,7 +23,6 @@ from src.routing.freerouting import (
     discover_freerouting_jar,
 )
 from src.routing.specctra import (
-    RoutingOutcome,
     export_dsn,
     import_ses,
     refill_zones,

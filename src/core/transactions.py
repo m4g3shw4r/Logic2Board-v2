@@ -12,20 +12,20 @@ Implements atomic, two-phase mutations on circuit files:
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
-import sys
 import time
-from typing import Any, Callable, Literal, Optional, Union
 import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.kicad.sexpr import atoms, child, children, numeric, parse_sexpression
-
 
 # ==============================================================================
 # Exceptions
@@ -34,17 +34,14 @@ from src.kicad.sexpr import atoms, child, children, numeric, parse_sexpression
 
 class PathConfinementError(ValueError):
     """Raised when a path violates confinement or attempts an escape."""
-    pass
 
 
 class LockError(RuntimeError):
     """Raised when a lock cannot be acquired due to active contention."""
-    pass
 
 
 class TransactionError(RuntimeError):
     """Raised when a transaction fails precondition or verification checks."""
-    pass
 
 
 # ==============================================================================
@@ -59,11 +56,11 @@ class FileMutation(BaseModel):
 
     path: str = Field(description="Target file path relative to workspace or absolute")
     operation: Literal["create", "modify", "delete"] = Field(description="Mutation operation")
-    content: Optional[Union[bytes, str]] = Field(
+    content: bytes | str | None = Field(
         default=None,
         description="New file content for create/modify",
     )
-    expected_hash: Optional[str] = Field(
+    expected_hash: str | None = Field(
         default=None,
         alias="expectedHash",
         description="Expected SHA-256 hash of existing file before mutation",
@@ -93,9 +90,9 @@ class ApplyResult(BaseModel):
         description="Execution status"
     )
     applied_count: int = Field(default=0, alias="appliedCount")
-    failure_reason: Optional[str] = Field(default=None, alias="failureReason")
+    failure_reason: str | None = Field(default=None, alias="failureReason")
     rollback_performed: bool = Field(default=False, alias="rollbackPerformed")
-    transaction_id: Optional[str] = Field(default=None, alias="transactionId")
+    transaction_id: str | None = Field(default=None, alias="transactionId")
     details: dict[str, Any] = Field(default_factory=dict)
 
     @property
@@ -282,7 +279,7 @@ class FileLock:
                 time.sleep(self.retry_interval)
 
     @staticmethod
-    def _extract_pid(content: str) -> Optional[int]:
+    def _extract_pid(content: str) -> int | None:
         try:
             data = json.loads(content)
             if isinstance(data, dict) and "pid" in data:
@@ -313,7 +310,7 @@ class FileLock:
         self.release()
 
 
-def _get_mutation_bytes(content: Union[bytes, str, None]) -> bytes:
+def _get_mutation_bytes(content: bytes | str | None) -> bytes:
     """Extract raw bytes from string or bytes content."""
     if content is None:
         return b""
@@ -390,7 +387,7 @@ def plan_from_identifier(identifier: str) -> TransactionPlan:
     return TransactionPlan(
         plan_id=identifier,
         mutations=mutations,
-        created_at=data.get("createdAt", data.get("created_at", datetime.now(timezone.utc).isoformat())),
+        created_at=data.get("createdAt", data.get("created_at", datetime.now(UTC).isoformat())),
         payload_hash=parts[2],
         schema_version=data.get("schemaVersion", "l2b.mutation-plan.v1"),
         allowed_roots=data.get("allowedRoots", data.get("allowed_roots", [])),
@@ -405,9 +402,9 @@ def plan_from_identifier(identifier: str) -> TransactionPlan:
 
 def plan_transaction(
     mutations: list[FileMutation],
-    allowed_roots: Optional[Union[list[str | Path], dict[str, Any]]] = None,
-    clock: Optional[Callable[[], str]] = None,
-    metadata: Optional[dict[str, Any]] = None,
+    allowed_roots: list[str | Path] | dict[str, Any] | None = None,
+    clock: Callable[[], str] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> TransactionPlan:
     """Plan an atomic transaction, validating path confinement and generating immutable plan token."""
     if isinstance(allowed_roots, dict):
@@ -438,7 +435,7 @@ def plan_transaction(
         }
         serialized_mutations.append(m_dict)
 
-    now_iso = clock() if clock else datetime.now(timezone.utc).isoformat()
+    now_iso = clock() if clock else datetime.now(UTC).isoformat()
     plan_core = {
         "schemaVersion": "l2b.mutation-plan.v1",
         "createdAt": now_iso,
@@ -469,9 +466,9 @@ def plan_transaction(
 
 def apply_transaction(
     plan_or_id: TransactionPlan | str,
-    allowed_roots: Optional[Union[list[str | Path], dict[str, Any]]] = None,
-    hooks: Optional[dict[str, Callable[[Path], Any]]] = None,
-    native_validate: Optional[Callable[[Path], Any]] = None,
+    allowed_roots: list[str | Path] | dict[str, Any] | None = None,
+    hooks: dict[str, Callable[[Path], Any]] | None = None,
+    native_validate: Callable[[Path], Any] | None = None,
     **kwargs: Any,
 ) -> ApplyResult:
     """Execute two-phase atomic mutation with pre/post hash verification and automatic rollback."""
@@ -529,7 +526,7 @@ def apply_transaction(
     backups: list[tuple[Path, bytes, Path]] = []  # (target_path, original_bytes, backup_file)
     staged_files: list[tuple[Path, Path]] = []    # (target_path, stage_file)
     committed = False
-    native_result: Optional[dict[str, Any]] = None
+    native_result: dict[str, Any] | None = None
 
     try:
         # Phase 1: Precondition check and backup creation
@@ -634,7 +631,7 @@ def apply_transaction(
             "beforeHash": sha256_bytes(backups[0][1]) if backups else None,
             "afterHash": after_hash,
             "backup": backup_str,
-            "committedAt": datetime.now(timezone.utc).isoformat(),
+            "committedAt": datetime.now(UTC).isoformat(),
             "mutations": mutations_record,
             "diff": diff_data,
             "validation": {
@@ -697,7 +694,7 @@ def apply_transaction(
 
 def rollback_transaction(
     plan_id_or_tx_id: str,
-    allowed_roots: Optional[Union[list[str | Path], dict[str, Any]]] = None,
+    allowed_roots: list[str | Path] | dict[str, Any] | None = None,
 ) -> ApplyResult:
     """Roll back an applied transaction using stored before-state backups."""
     if isinstance(allowed_roots, dict):
@@ -803,7 +800,7 @@ def load_transaction(transaction_id: str, roots: list[Path]) -> dict[str, Any]:
 
 def read_transaction_record(
     transaction_id: str,
-    options: Optional[dict[str, Any]] = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read and verify transaction record from allowed roots."""
     options = options or {}
@@ -819,7 +816,7 @@ def read_transaction_record(
 
 def preview_mutation(
     intent: dict[str, Any],
-    options: Optional[dict[str, Any]] = None,
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Preview a PCB mutation (e.g. move_footprint) producing a self-contained plan."""
     options = options or {}

@@ -12,10 +12,11 @@ Pure Python implementation with no external geometry dependencies.
 from __future__ import annotations
 
 import math
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
+
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.models.ir import Board, Circuit, Finding, Observation, Point, Provenance
+from src.models.ir import Board, Circuit, Finding, Observation, Provenance
 from src.models.maturity import MaturityState
 
 
@@ -85,15 +86,15 @@ class OutlineValidationResult(BaseModel):
         default_factory=list,
         description="Audit findings generated from outline defects",
     )
-    presence: Optional[Observation[Optional[bool]]] = Field(
+    presence: Observation[bool | None] | None = Field(
         default=None,
         description="Observation of outline geometry existence",
     )
-    closure: Optional[Observation[Optional[str]]] = Field(
+    closure: Observation[str | None] | None = Field(
         default=None,
         description="Observation of contour closure (closed, open, absent, invalid)",
     )
-    validity: Optional[Observation[Optional[bool]]] = Field(
+    validity: Observation[bool | None] | None = Field(
         default=None,
         description="Observation of geometric validity",
     )
@@ -273,7 +274,7 @@ def validate_outline(
     if target is None:
         return _make_absent_result("No readable PCB supplied")
 
-    board: Optional[Board] = target.board if isinstance(target, Circuit) else target
+    board: Board | None = target.board if isinstance(target, Circuit) else target
     if board is None:
         return _make_absent_result("No readable PCB supplied")
 
@@ -371,7 +372,6 @@ def validate_outline(
             )
 
         # Single valid circular contour
-        radius = math.hypot(p_end.x - p_center.x, p_end.y - p_end.y)
         # Model circle vertices/edges symbolically
         circle_edge = Edge(start=p_center, end=p_end, kind="circle", layer="Edge.Cuts")
         circle_vertex = Vertex(x=p_center.x, y=p_center.y, degree=2)
@@ -561,13 +561,13 @@ def _make_result(
     status: Literal["closed", "open", "branched", "self_intersecting", "invalid", "absent", "unknown"],
     valid: bool,
     reason: str,
-    presence: Optional[bool],
-    closure: Optional[str],
-    validity: Optional[bool],
+    presence: bool | None,
+    closure: str | None,
+    validity: bool | None,
     state: str,
     prov: list[Provenance],
-    edges: Optional[list[Edge]] = None,
-    vertices: Optional[list[Vertex]] = None,
+    edges: list[Edge] | None = None,
+    vertices: list[Vertex] | None = None,
     board_id: str = "board",
 ) -> OutlineValidationResult:
     """Helper to construct OutlineValidationResult with proper observations and findings."""

@@ -5,10 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-import pytest
-
 from src.kicad.cli import (
-    DEFAULT_LOG_FILE,
     export_schematic_netlist,
     filter_kicad_stderr,
     run_pcb_drc,

@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from pathlib import Path
+
 import pytest
 
 from src.knowledge.ingest import ingest_single_book
 from src.knowledge.search import (
     EmbeddingModelMismatchError,
-    SearchHit,
     get_chunk,
     list_books,
     search,

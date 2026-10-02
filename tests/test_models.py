@@ -5,33 +5,24 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import jsonschema
 import pytest
 
 from src.models.evidence import (
-    DatasheetCitation,
-    EvidenceValidationResult,
-    PartEvidence,
     PartEvidenceManifest,
     Requirements,
-    ReviewerSignoff,
-    SupplierClaim,
     check_evidence_freshness,
     validate_evidence,
 )
 from src.models.ir import (
     Board,
     Circuit,
-    Component,
     DrcFinding,
-    Finding,
     Footprint,
-    Net,
     NetMember,
-    Observation,
     Pad,
     Pin,
     Point,
@@ -432,7 +423,7 @@ def test_validate_evidence_pass():
 
 def test_validate_evidence_freshness_logic():
     """Test freshness checking logic for expired claims and stale requirements."""
-    now = datetime(2026, 10, 2, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 2, 12, 0, 0, tzinfo=UTC)
 
     # Expired sourcing quote
     stale_fixture = make_evidence_fixture()

@@ -15,7 +15,8 @@ Reconciles the logical netlist/schematic against physical PCB footprints:
 from __future__ import annotations
 
 import json
-from typing import Any, Literal, Optional
+from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.models.ir import Circuit, Finding, Footprint, Pin, Symbol
@@ -96,7 +97,7 @@ def _is_meaningful(obs: Any) -> bool:
     return isinstance(val, str) and val.strip() != ""
 
 
-def _nets_equivalent(net1: Optional[str], net2: Optional[str]) -> bool:
+def _nets_equivalent(net1: str | None, net2: str | None) -> bool:
     """Check if two net names are equivalent, normalizing leading hierarchical slashes."""
     if net1 is None or net2 is None:
         return False
@@ -110,9 +111,9 @@ def _create_finding(
     state: MaturityState | str,
     message: str,
     action: str = "",
-    entities: Optional[list[str]] = None,
-    provenance: Optional[list[Any]] = None,
-    severity: Optional[Literal["error", "warning"]] = None,
+    entities: list[str] | None = None,
+    provenance: list[Any] | None = None,
+    severity: Literal["error", "warning"] | None = None,
 ) -> Finding:
     """Helper to construct a Finding model with consistent severity."""
     mat_state = MaturityState(state) if isinstance(state, str) else state

@@ -23,30 +23,21 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-import pytest
 
 from src.kicad.reader import read_file
 from src.models.ir import (
     Board,
-    Circuit,
-    Observation,
     Outline,
     Point,
     Provenance,
     RawConstruct,
-    Units,
     observation,
 )
 from src.verification.geometry import (
     Edge,
     Point2D,
-    Vertex,
     build_adjacency_graph,
     circle_segments_intersect,
-    cross_product,
-    inspect_outline,
-    point_within_segment,
-    points_equal,
     segments_intersect,
     validate_outline,
 )

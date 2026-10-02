@@ -16,12 +16,10 @@ from __future__ import annotations
 import hashlib
 import math
 from pathlib import Path
-import pytest
 
 from src.kicad.reader import read_file
 from src.models.ir import (
     Board,
-    Circuit,
     MaturityState,
     Observation,
     Point,
@@ -29,9 +27,6 @@ from src.models.ir import (
     Via,
 )
 from src.routing.trace_geometry import (
-    DifferentialPairReport,
-    NetLength,
-    NetLengthReport,
     analyze_differential_pairs,
     analyze_net_lengths,
     calculate_arc_length,

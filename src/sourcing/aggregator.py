@@ -6,7 +6,7 @@ MPN deduplication, heuristic part selection, and conversion to Phase 1 PartEvide
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -168,7 +168,7 @@ def to_part_evidence(
     Creates a complete, cryptographically consistent evidence record
     suitable for parts manifests and verification checks.
     """
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     package_code = candidate.package_code or "GENERIC"
     pin_count = candidate.package_pin_count or 2
 
@@ -317,8 +317,8 @@ def fetch_and_convert_part(
     Returns:
         ConvertedPart with paths and candidate details.
     """
-    from src.sourcing.easyeda import fetch_easyeda_component
     from src.kicad.easyeda_converter import convert_both
+    from src.sourcing.easyeda import fetch_easyeda_component
 
     code = lcsc_code.strip()
     candidate: PartCandidate | None = None

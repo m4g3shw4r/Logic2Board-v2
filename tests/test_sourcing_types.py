@@ -4,7 +4,6 @@ Tests validation, default factories, serialization round-trips, and constraints.
 Requires no network access.
 """
 
-import json
 import pytest
 from pydantic import ValidationError
 

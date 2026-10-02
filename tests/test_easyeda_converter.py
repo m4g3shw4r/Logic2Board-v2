@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+
 import pytest
 
 from src.kicad.easyeda_converter import (
-    ConversionResult,
     EasyedaParseError,
     convert_both,
     convert_footprint,

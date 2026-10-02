@@ -3,13 +3,10 @@
 Verifies exception hierarchy, error message formatting, and rate limiter functionality.
 """
 
-import pytest
 
 from src.sourcing.base import (
     MouserApiError,
-    PartSource,
     ProviderNotConfiguredError,
-    RateLimiter,
     SourcingError,
 )
 

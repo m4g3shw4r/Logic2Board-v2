@@ -13,17 +13,16 @@ Covers:
 from __future__ import annotations
 
 import hashlib
-import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
 import pytest
 
 from src.routing.freerouting import (
     FreeroutingNotFoundError,
     FreeroutingOptions,
-    FreeroutingResult,
     discover_freerouting_jar,
     parse_routing_summary,
     run_freerouting,

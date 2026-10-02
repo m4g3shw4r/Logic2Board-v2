@@ -11,8 +11,18 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
+from src.kicad.sexpr import (
+    SExprNode,
+    atoms,
+    child,
+    children,
+    numeric,
+    parse_sexpression,
+    scalar,
+    tag,
+)
 from src.models.ir import (
     Board,
     BoardNet,
@@ -38,19 +48,8 @@ from src.models.ir import (
     Unsupported,
     Via,
     Zone,
-    observation,
 )
 from src.models.maturity import MaturityState
-from src.kicad.sexpr import (
-    SExprNode,
-    atoms,
-    child,
-    children,
-    numeric,
-    parse_sexpression,
-    scalar,
-    tag,
-)
 
 SUPPORTED_FORMATS: dict[str, dict[str, int | None]] = {
     "kicad_pcb": {
@@ -77,7 +76,7 @@ SUPPORTED_FORMATS: dict[str, dict[str, int | None]] = {
 def read_native(
     text: str,
     source_id: str = "input",
-    bytes_data: Optional[bytes] = None,
+    bytes_data: bytes | None = None,
 ) -> Circuit:
     """Read native KiCad S-expression string and map directly to Pydantic Circuit IR.
 
@@ -204,7 +203,7 @@ def read_native(
             if tag(entry) not in known:
                 retain(entry)
 
-    def get_child(node: SExprNode, name: str) -> Optional[SExprNode]:
+    def get_child(node: SExprNode, name: str) -> SExprNode | None:
         matches = children(node, name)
         if len(matches) > 1:
             issue("duplicate_field", MaturityState.BLOCKED, f"Repeated singleton field {name}", "Repair ambiguous source field in KiCad.", node)
@@ -732,7 +731,7 @@ def read_native(
     )
 
 
-def read_file(path: str | Path, source_id: Optional[str] = None) -> Circuit:
+def read_file(path: str | Path, source_id: str | None = None) -> Circuit:
     """Read a KiCad file from disk and parse into Circuit IR model."""
     file_path = Path(path)
     if source_id is None:

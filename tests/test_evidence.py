@@ -15,17 +15,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+from pathlib import Path
+
 import pytest
 
 from src.core.evidence import (
     Artifact,
     EvidenceManifest,
-    FreshnessResult,
     Input,
     compute_manifest_id,
     create_evidence_manifest,

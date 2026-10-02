@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 DEFAULT_KICAD_CLI = "/usr/bin/kicad-cli"
 DEFAULT_SYMBOL_DIR = "/usr/share/kicad/symbols"
@@ -35,7 +35,7 @@ ASSERTION_PATTERN = re.compile(
 
 def filter_kicad_stderr(
     stderr: str,
-    log_file: Optional[Path | str] = None,
+    log_file: Path | str | None = None,
 ) -> tuple[str, list[str], list[str]]:
     """Filter KiCad assertion noise from stderr and log real warnings.
 
@@ -66,7 +66,7 @@ def filter_kicad_stderr(
     if real_warnings:
         try:
             target_log.parent.mkdir(parents=True, exist_ok=True)
-            timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            timestamp = datetime.datetime.now(datetime.UTC).isoformat()
             with open(target_log, "a", encoding="utf-8") as f:
                 for line in real_warnings:
                     f.write(f"[{timestamp}] {line}\n")
@@ -93,8 +93,8 @@ class DrcResult:
     outcome: str  # "pass" or "fail"
     exit_code: int
     command: list[str]
-    report_path: Optional[Path] = None
-    kicad_version: Optional[str] = None
+    report_path: Path | None = None
+    kicad_version: str | None = None
     violations: list[dict[str, Any]] = field(default_factory=list)
     violations_count: int = 0
     unconnected_items: list[dict[str, Any]] = field(default_factory=list)
@@ -102,16 +102,16 @@ class DrcResult:
     stderr: str = ""
     filtered_noise: list[str] = field(default_factory=list)
     logged_warnings: list[str] = field(default_factory=list)
-    raw_report: Optional[dict[str, Any]] = None
+    raw_report: dict[str, Any] | None = None
 
 
 def run_pcb_drc(
     source_pcb: str | Path,
     executable: str = DEFAULT_KICAD_CLI,
     severity_all: bool = True,
-    log_file: Optional[Path | str] = None,
+    log_file: Path | str | None = None,
     timeout_seconds: float = 30.0,
-    ignore_types: Optional[list[str]] = None,
+    ignore_types: list[str] | None = None,
 ) -> DrcResult:
     """Run native KiCad DRC in an isolated temporary staging environment.
 
@@ -162,6 +162,7 @@ def run_pcb_drc(
 
         proc = subprocess.run(
             cmd,
+            check=False,
             capture_output=True,
             text=True,
             env=env,
@@ -172,10 +173,10 @@ def run_pcb_drc(
             proc.stderr, log_file=log_file
         )
 
-        raw_report: Optional[dict[str, Any]] = None
+        raw_report: dict[str, Any] | None = None
         violations: list[dict[str, Any]] = []
         unconnected: list[dict[str, Any]] = []
-        kicad_ver: Optional[str] = None
+        kicad_ver: str | None = None
 
         if report_file.exists():
             try:
@@ -222,9 +223,9 @@ def run_pcb_drc(
 
 def export_schematic_netlist(
     source_sch: str | Path,
-    output_path: Optional[str | Path] = None,
+    output_path: str | Path | None = None,
     executable: str = DEFAULT_KICAD_CLI,
-    log_file: Optional[Path | str] = None,
+    log_file: Path | str | None = None,
     timeout_seconds: float = 30.0,
 ) -> str:
     """Export native KiCad S-expression netlist (.net) from a schematic file.
@@ -258,6 +259,7 @@ def export_schematic_netlist(
 
         proc = subprocess.run(
             cmd,
+            check=False,
             capture_output=True,
             text=True,
             env=env,

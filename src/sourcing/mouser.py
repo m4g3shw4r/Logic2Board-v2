@@ -10,12 +10,12 @@ import os
 import re
 import time
 from typing import Any
+
 import httpx
 
 from src.sourcing.base import (
     MouserApiError,
     PartSource,
-    ProviderNotConfiguredError,
     RateLimiter,
 )
 from src.sourcing.cache import (

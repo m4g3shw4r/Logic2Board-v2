@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from src.kicad.sexpr import (
-    SExprNode,
     atoms,
     child,
     children,

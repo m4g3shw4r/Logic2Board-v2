@@ -7,12 +7,11 @@ Requires no network access.
 
 import time
 from pathlib import Path
+
 import pytest
 
 from src.core.transactions import sha256_bytes
 from src.sourcing.cache import (
-    TTL_PART_DETAIL,
-    TTL_STOCK_PRICING,
     SourcingCache,
     hash_search_query,
 )
