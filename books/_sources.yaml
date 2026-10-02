@@ -1,0 +1,14 @@
+# Logic2Board Knowledge Base Source Authority Configuration
+# Higher authority sources are ranked higher in search results.
+# Default authority is 5. Maximum is 10.
+
+authority:
+  "Signal Integrity": 10
+  "Bogatin": 10
+  "Art of Electronics": 10
+  "Horowitz": 10
+  "PCB Design Guide": 6
+  "notes": 3
+  "drafts": 1
+
+default: 5

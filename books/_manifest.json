@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "updated_at": "2026-10-02T16:53:24.615906+00:00",
+  "files": {
+    "Noise and Other Interfering Signals (Ralph Morrison).pdf": {
+      "sha256": "d2d1983686abbdee1a65b37f275383f90909f4812d0bb3945347155e0be1692c",
+      "size": 1852068,
+      "mtime": 1790935647.4116535,
+      "source_id": 1,
+      "ingested_at": "2026-10-02T11:23:34.724370+00:00"
+    },
+    "PCB Design Guide - v1.pdf": {
+      "sha256": "c89e329b6ee845135a130e9edd233e586f02db1dd93cb73efc6d48d049b2a7ab",
+      "size": 9603888,
+      "mtime": 1790935647.4120653,
+      "source_id": 2,
+      "ingested_at": "2026-10-02T11:25:54.213226+00:00"
+    },
+    "Beginner\u2019s Guide to Reading Schematics, 4th Edition - PDFDrive (Stan Gibilisco).pdf": {
+      "sha256": "00c39c1663f4dc6396344bcab4b27f6dfe7b7ee359afb0e74777ae87bfb7bd67",
+      "size": 7663031,
+      "mtime": 1790935647.3420143,
+      "source_id": 3,
+      "ingested_at": "2026-10-02T15:45:30.491317+00:00"
+    },
+    "Signal and Power Integrity - Simplified (Bogatin, Eric).pdf": {
+      "sha256": "cef48414ce42c7aa0c71b7eca4e189140b05f781121147ff8b6190c9e0ef723d",
+      "size": 15311675,
+      "mtime": 1790935647.4220142,
+      "source_id": 4,
+      "ingested_at": "2026-10-02T15:48:54.720373+00:00"
+    },
+    "Digital control of high-frequency switched-mode power converters (Luca Corradini , Dragan Maksimovic etc.).pdf": {
+      "sha256": "ddebcab652ecae2fd85d15c072addacf45423c9f54d7fc1280f84ea4f25f4878",
+      "size": 52436875,
+      "mtime": 1790935647.3920143,
+      "source_id": 5,
+      "ingested_at": "2026-10-02T15:59:08.549384+00:00"
+    },
+    "Fast Circuit Boards Energy Management (Ralph Morrison).epub": {
+      "sha256": "f43dd9713a00932982dc59f4f02791d09d95ecadfd8895c2f2e5fbf07a527cdc",
+      "size": 6826991,
+      "mtime": 1790935647.4043558,
+      "source_id": 6,
+      "ingested_at": "2026-10-02T15:59:09.411287+00:00"
+    },
+    "Printed Circuit Board Design Techniques for EMC Compliance, Second Edition (Mark I. Montrose).pdf": {
+      "sha256": "4bc2b3b3b5c4e8d806e615c35553d741e954dcfed42e2db7fc73b9e4fbfc35ea",
+      "size": 7507187,
+      "mtime": 1790935647.4157984,
+      "source_id": 7,
+      "ingested_at": "2026-10-02T16:03:29.476174+00:00"
+    },
+    "Bogatin\u2019s Practical Guide to Transmission Line Design and Characterization for Signal Integrity Applications (Eric Bogatin).pdf": {
+      "sha256": "5edaeb9e5631dbcf5bf73fbde16f62c7ccf561269b20abd54bdacaaefccb7b68",
+      "size": 18125144,
+      "mtime": 1790935647.3653476,
+      "source_id": 8,
+      "ingested_at": "2026-10-02T16:09:26.163619+00:00"
+    },
+    "EMC for Product Designers, Third Edition (Tim Williams).pdf": {
+      "sha256": "a767b5e1369cf371b5ebf7ec7af21d4df609c17b9adc893ce8aa3f114684f9d2",
+      "size": 9616144,
+      "mtime": 1790935647.398681,
+      "source_id": 9,
+      "ingested_at": "2026-10-02T16:18:49.975967+00:00"
+    },
+    "Bogatins Practical Guide to Prototype Breadboard and PCB Design (Eric Bogatin).pdf": {
+      "sha256": "bc1dc109bd5acbfa3e41d6910a6450892f9d5c46abaa4e6824f8feb2b2419e44",
+      "size": 15282873,
+      "mtime": 1790935647.348681,
+      "source_id": 10,
+      "ingested_at": "2026-10-02T16:26:29.874696+00:00"
+    },
+    "High-Speed Signal Propagation Advanced Black Magic (Howard Johnson, Martin Graham).pdf": {
+      "sha256": "f50f5bbe09ef7724f0b5c248d9b44d3192f6d77a0d08d96346bec05499c04e1a",
+      "size": 13747844,
+      "mtime": 1790935647.407421,
+      "source_id": 11,
+      "ingested_at": "2026-10-02T16:38:27.944270+00:00"
+    }
+  }
+}

@@ -6,6 +6,9 @@ __pycache__/
 *.log
 skidl_REPL.erc
 *.erc
-books/
 *.db
 data/
+# Books directory: ignore content, track metadata
+books/*
+!books/_manifest.json
+!books/_sources.yaml

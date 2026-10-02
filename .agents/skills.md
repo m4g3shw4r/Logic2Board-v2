@@ -119,3 +119,10 @@ This document defines the specialized technical skills and execution procedures 
 - **Inputs**: Input files, output files, tool execution results.
 - **Outputs**: `EvidenceManifest` JSON document written to the project audit directory.
 - **Constraints**: Manifest IDs must be cryptographically deterministic based on canonical payload hashes.
+
+
+## Knowledge Base Maintenance
+
+When the user adds files to \`books/\`, run \`l2b update-kb\` to sync.
+When the user asks "what do I know about X", use \`l2b lookup\` or the
+\`search_knowledge_base\` MCP tool. Report citations with book title and page.
