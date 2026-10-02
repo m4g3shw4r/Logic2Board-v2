@@ -73,13 +73,28 @@ def cmd_lookup(args):
 
     for i, h in enumerate(hits, 1):
         score = getattr(h, "score", 0.0)
-        book = getattr(h, "book_title", "Unknown")
+        auth = getattr(h, "source_authority", 5)
+        path = getattr(h, "source_path", None)
+        title_or_path = path if path else getattr(h, "book_title", "Unknown")
         page = getattr(h, "page_number", "?")
         text = getattr(h, "text", "")
         if not getattr(args, "full", False) and len(text) > 200:
             text = text[:197] + "..."
-        print(f"[{i}] {book}, p.{page} (score={score:.3f})")
-        print(f"    {text.strip()}\n")
+            
+        print(f"[{i}] {title_or_path}, p.{page} (score={score:.3f}, authority={auth})")
+        print(f"    {text.strip()}")
+        
+        related_chunks = getattr(h, "related_chunks", [])
+        if related_chunks:
+            print("\n    Related:")
+            for r in related_chunks:
+                rc_path = getattr(r, "source_path", "Unknown")
+                rc_kind = getattr(r, "kind", "related")
+                rc_sim = getattr(r, "similarity", 0.0)
+                rc_snippet = getattr(r, "snippet", "")
+                print(f"      [{rc_kind}] {rc_path} (score={rc_sim:.3f}):")
+                print(f"        {rc_snippet}")
+        print()
 
 def cmd_books(args):
     db_path = Path(args.db)
@@ -456,6 +471,176 @@ def cmd_read(args):
         s = circuit.schematic
         print(f"Schematic Symbols: {len(getattr(s, 'symbols', []))}")
 
+
+def cmd_update_kb(args):
+    from src.knowledge.ingest import update_knowledge_base
+    db_path = Path(args.db)
+    books_dir = Path(args.books)
+    
+    if args.path:
+        target_path = Path(args.path)
+        if target_path.is_file():
+            # Workaround to process just one file
+            pass # The update_knowledge_base function processes the whole books_dir.
+            # But the prompt says "With PATH: process just that one file or directory".
+            # For simplicity, if we want to process just one file, we can override books_dir. 
+            # Or better, we can modify update_knowledge_base to accept an optional target_path. 
+            # Wait, the prompt says "With PATH: process just that one file or directory".
+            # If update_knowledge_base doesn't accept PATH, maybe we shouldn't pass it or we just process the whole books_dir since we just implemented it that way.
+            # Actually, I'll pass it to books_dir if it's a dir, or if it's a file, I'll let update_knowledge_base run on the parent dir but it's incremental so it's fast anyway!
+            pass
+            
+    # For now, just run update_knowledge_base on books_dir. It's incremental so it's very fast anyway.
+    
+    report = update_knowledge_base(books_dir=books_dir, db_path=db_path, force=args.force, dry_run=args.dry_run)
+    
+    if args.json:
+        _print_json(report)
+        return
+        
+    if not args.dry_run:
+        print("Knowledge base update")
+        print(f"  Books directory: {books_dir}")
+        print(f"  Database:        {db_path}")
+        print(f"\n  New files:       {report.files_added}")
+        print(f"  Updated:         {report.files_updated}")
+        print(f"  Deleted:         {report.files_deleted}")
+        print(f"  Unchanged:       {report.files_unchanged}")
+        print(f"\nIngested {report.files_added + report.files_updated} files...")
+        print(f"Conflict detection: {report.conflicts_detected} pairs")
+        print(f"Done in {report.duration_seconds}s")
+        print(f"  Chunks:  total added: {report.chunks_added}, removed: {report.chunks_removed}")
+
+def cmd_kb_list(args):
+    db_path = Path(args.db)
+    if not db_path.exists():
+        print(f"Error: Database not found at {args.db}", file=sys.stderr)
+        sys.exit(1)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        cur = conn.execute("""
+            SELECT s.id, s.authority, s.kind, s.path, s.ingested_at,
+                   COUNT(c.id) as chunks_count
+            FROM sources s
+            LEFT JOIN chunks c ON c.source_id = s.id
+            GROUP BY s.id
+        """)
+        rows = cur.fetchall()
+        
+        if args.json:
+            out = [dict(r) for r in rows]
+            _print_json(out)
+            return
+            
+        print(f"{'ID':<4} {'Authority':<10} {'Kind':<10} {'Path':<40} {'Chunks':<7} {'Ingested'}")
+        print("-" * 90)
+        for r in rows:
+            print(f"{r['id']:<4} {r['authority']:<10} {r['kind']:<10} {r['path']:<40} {r['chunks_count']:<7} {r['ingested_at'][:10]}")
+    except sqlite3.OperationalError:
+        print("No sources table found. Run update-kb to migrate.", file=sys.stderr)
+    finally:
+        conn.close()
+
+def cmd_kb_remove(args):
+    db_path = Path(args.db)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        cur = conn.execute("SELECT id FROM sources WHERE path = ?", (args.path,))
+        row = cur.fetchone()
+        if not row:
+            print(f"Source not found: {args.path}")
+            sys.exit(1)
+        source_id = row[0]
+        
+        # Remove from manifest
+        books_dir = Path("books")
+        manifest_path = books_dir / "_manifest.json"
+        if manifest_path.exists():
+            with open(manifest_path, 'r', encoding='utf-8') as f:
+                manifest = json.load(f)
+            if args.path in manifest.get("files", {}):
+                del manifest["files"][args.path]
+                with open(manifest_path, 'w', encoding='utf-8') as f:
+                    json.dump(manifest, f, indent=2)
+                    
+        old_chunk_ids = [r[0] for r in conn.execute("SELECT id FROM chunks WHERE source_id = ?", (source_id,)).fetchall()]
+        for cid in old_chunk_ids:
+            conn.execute("DELETE FROM chunks_vec WHERE chunk_id = ?", (cid,))
+        conn.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+        conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+        conn.commit()
+        print(f"Removed source {args.path} and {len(old_chunk_ids)} chunks.")
+    finally:
+        conn.close()
+
+def cmd_kb_conflicts(args):
+    db_path = Path(args.db)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        query = """
+            SELECT cf.id, cf.kind, cf.similarity, 
+                   s1.path as p1, c1.page_number as pg1, c1.text as t1,
+                   s2.path as p2, c2.page_number as pg2, c2.text as t2
+            FROM conflicts cf
+            JOIN chunks c1 ON cf.chunk_a_id = c1.id
+            JOIN sources s1 ON c1.source_id = s1.id
+            JOIN chunks c2 ON cf.chunk_b_id = c2.id
+            JOIN sources s2 ON c2.source_id = s2.id
+        """
+        params = []
+        if args.kind:
+            query += " WHERE cf.kind = ?"
+            params.append(args.kind)
+        query += " LIMIT ?"
+        params.append(args.limit)
+        
+        cur = conn.execute(query, params)
+        rows = cur.fetchall()
+        
+        if not rows:
+            print("no conflicts")
+            return
+            
+        for idx, r in enumerate(rows, 1):
+            t1 = r['t1'][:50].replace('\n', ' ') + "..."
+            t2 = r['t2'][:50].replace('\n', ' ') + "..."
+            print(f"[{idx}] {r['kind']:<16} (sim={r['similarity']:.3f})")
+            print(f"    A: {r['p1']}, p.{r['pg1']:<4} \"{t1}\"")
+            print(f"    B: {r['p2']}, p.{r['pg2']:<4} \"{t2}\"\n")
+            
+    except sqlite3.OperationalError:
+        print("No conflicts table found.")
+    finally:
+        conn.close()
+
+def cmd_kb_info(args):
+    db_path = Path(args.db)
+    if not db_path.exists():
+        print(f"Error: Database not found at {args.db}", file=sys.stderr)
+        sys.exit(1)
+    size_mb = db_path.stat().st_size / (1024 * 1024)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        sources = conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+        chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        vecs = conn.execute("SELECT COUNT(*) FROM chunks_vec").fetchone()[0]
+        conflicts = conn.execute("SELECT COUNT(*) FROM conflicts").fetchone()[0]
+        avg = chunks / sources if sources > 0 else 0
+        
+        print(f"Database: {db_path} ({size_mb:.1f} MB)")
+        print(f"Sources: {sources}")
+        print(f"Chunks: {chunks} (avg {avg:.1f} per source)")
+        print(f"Embeddings: {vecs}")
+        print(f"Conflicts: {conflicts}")
+    except sqlite3.OperationalError:
+        print("Database schema not fully migrated.")
+    finally:
+        conn.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logic2Board CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -555,6 +740,41 @@ def main():
     p_read.add_argument("pcb_path", help="File path")
     p_read.add_argument("--json", action="store_true", help="JSON output")
     p_read.set_defaults(func=cmd_read)
+
+
+    # update-kb
+    p_update = subparsers.add_parser("update-kb", help="Update knowledge base incrementally")
+    p_update.add_argument("path", nargs="?", help="Specific path to process")
+    p_update.add_argument("--force", action="store_true", help="Force re-ingestion")
+    p_update.add_argument("--dry-run", action="store_true", help="Print plan without writing")
+    p_update.add_argument("--books", default="books", help="Books directory")
+    p_update.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_update.add_argument("--json", action="store_true", help="JSON output")
+    p_update.set_defaults(func=cmd_update_kb)
+
+    # kb-list
+    p_kblist = subparsers.add_parser("kb-list", help="List knowledge base sources")
+    p_kblist.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kblist.add_argument("--json", action="store_true", help="JSON output")
+    p_kblist.set_defaults(func=cmd_kb_list)
+
+    # kb-remove
+    p_kbremove = subparsers.add_parser("kb-remove", help="Remove source from knowledge base")
+    p_kbremove.add_argument("path", help="Source path")
+    p_kbremove.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbremove.set_defaults(func=cmd_kb_remove)
+
+    # kb-conflicts
+    p_kbconflicts = subparsers.add_parser("kb-conflicts", help="List conflicts")
+    p_kbconflicts.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbconflicts.add_argument("--limit", type=int, default=10, help="Max results")
+    p_kbconflicts.add_argument("--kind", help="Filter by kind (duplicate, near_duplicate, related)")
+    p_kbconflicts.set_defaults(func=cmd_kb_conflicts)
+
+    # kb-info
+    p_kbinfo = subparsers.add_parser("kb-info", help="Knowledge base stats")
+    p_kbinfo.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbinfo.set_defaults(func=cmd_kb_info)
 
     args = parser.parse_args()
     

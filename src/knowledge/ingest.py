@@ -14,10 +14,17 @@ import struct
 import sys
 import time
 import zipfile
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import json
+import yaml
+from src.knowledge.extractors import extract_pages, extract_metadata, SUPPORTED_EXTENSIONS, UnsupportedFormatError
+from src.knowledge.conflicts import detect_related_chunks
+
 
 import pypdf
 import sqlite_vec
@@ -76,6 +83,19 @@ def get_tokenizer(model_name: str = DEFAULT_MODEL_NAME) -> Any:
     if _cached_tokenizer is None:
         _cached_tokenizer = AutoTokenizer.from_pretrained(model_name)
     return _cached_tokenizer
+
+
+
+class UpdateReport(BaseModel):
+    files_added: int = 0
+    files_updated: int = 0
+    files_deleted: int = 0
+    files_unchanged: int = 0
+    chunks_added: int = 0
+    chunks_removed: int = 0
+    conflicts_detected: int = 0
+    duration_seconds: float = 0.0
+    errors: list[str] = Field(default_factory=list)
 
 
 class IngestionReport(BaseModel):
@@ -143,14 +163,41 @@ def init_db(conn: sqlite3.Connection, model_name: str = DEFAULT_MODEL_NAME) -> N
     )
     conn.execute(
         """
+        CREATE TABLE IF NOT EXISTS sources (
+            id INTEGER PRIMARY KEY,
+            path TEXT NOT NULL UNIQUE,
+            sha256 TEXT NOT NULL,
+            kind TEXT,
+            authority INTEGER DEFAULT 5,
+            metadata_json TEXT,
+            ingested_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS chunks (
             id INTEGER PRIMARY KEY,
-            book_id INTEGER NOT NULL REFERENCES books(id),
+            book_id INTEGER REFERENCES books(id),
+            source_id INTEGER REFERENCES sources(id),
             page_number INTEGER,
             chapter TEXT,
             section TEXT,
             text TEXT NOT NULL,
             token_count INTEGER NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS conflicts (
+            id INTEGER PRIMARY KEY,
+            chunk_a_id INTEGER NOT NULL REFERENCES chunks(id) ON DELETE CASCADE,
+            chunk_b_id INTEGER NOT NULL REFERENCES chunks(id) ON DELETE CASCADE,
+            similarity REAL NOT NULL,
+            kind TEXT NOT NULL,
+            detected_at TEXT NOT NULL,
+            UNIQUE(chunk_a_id, chunk_b_id)
         );
         """
     )
@@ -172,40 +219,6 @@ def init_db(conn: sqlite3.Connection, model_name: str = DEFAULT_MODEL_NAME) -> N
     conn.commit()
 
 
-def extract_pages(file_path: Path) -> list[tuple[int, str]]:
-    """Extract (page_number, text) tuples from PDF or EPUB file."""
-    pages: list[tuple[int, str]] = []
-    suffix = file_path.suffix.lower()
-
-    if suffix == ".pdf":
-        reader = pypdf.PdfReader(str(file_path))
-        for page_idx, page in enumerate(reader.pages, start=1):
-            try:
-                txt = page.extract_text() or ""
-                pages.append((page_idx, txt))
-            except Exception:
-                pages.append((page_idx, ""))
-    elif suffix == ".epub":
-        with zipfile.ZipFile(str(file_path)) as z:
-            html_names = sorted(
-                n for n in z.namelist() if n.lower().endswith((".html", ".xhtml", ".htm"))
-            )
-            for page_idx, name in enumerate(html_names, start=1):
-                try:
-                    raw_bytes = z.read(name)
-                    decoded = raw_bytes.decode("utf-8", errors="replace")
-                    # Clean html tags
-                    clean_txt = re.sub(r"<[^>]+>", " ", decoded)
-                    clean_txt = re.sub(r"&[a-z]+;", " ", clean_txt)
-                    pages.append((page_idx, clean_txt))
-                except Exception:
-                    pages.append((page_idx, ""))
-    else:
-        # Fallback to plain text
-        txt = file_path.read_text(encoding="utf-8", errors="replace")
-        pages.append((1, txt))
-
-    return pages
 
 
 def _detect_header(line: str) -> tuple[str | None, str | None]:
@@ -431,30 +444,6 @@ def chunk_book_pages(
     return chunks
 
 
-def extract_metadata(file_path: Path) -> tuple[str, str | None]:
-    """Derive book title and author from filename or PDF metadata."""
-    title = file_path.stem
-    author = None
-
-    # Check filename pattern "Title (Author)"
-    m = re.match(r"^(.*?)\s*\((.*?)\)$", title)
-    if m:
-        title = m.group(1).strip()
-        author = m.group(2).strip()
-
-    if file_path.suffix.lower() == ".pdf":
-        try:
-            reader = pypdf.PdfReader(str(file_path))
-            meta = reader.metadata
-            if meta:
-                if meta.title and len(meta.title.strip()) > 3:
-                    title = meta.title.strip()
-                if meta.author and len(meta.author.strip()) > 2 and not author:
-                    author = meta.author.strip()
-        except Exception:
-            pass
-
-    return title, author
 
 
 def ingest_single_book(
@@ -625,5 +614,288 @@ def ingest_books(
         except Exception as exc:
             report.errors.append(f"{book_file.name}: {exc}")
 
+    report.duration_seconds = round(time.time() - start_time, 2)
+    return report
+
+def _get_authority(sources_yaml_path: Path, file_rel_path: str) -> tuple[int, str]:
+    if not sources_yaml_path.exists():
+        return 5, 'unknown'
+    try:
+        import yaml
+        with open(sources_yaml_path, 'r', encoding='utf-8') as f:
+            data = yaml.safe_load(f) or {}
+    except Exception:
+        # Fallback minimal parser
+        data = {'authority': {}, 'default': 5}
+        try:
+            with open(sources_yaml_path, 'r', encoding='utf-8') as f:
+                current_section = None
+                for line in f:
+                    line = line.strip()
+                    if line.startswith('#') or not line: continue
+                    if line.startswith('authority:'):
+                        current_section = 'authority'
+                        continue
+                    if line.startswith('default:'):
+                        data['default'] = int(line.split(':')[1].strip())
+                        current_section = None
+                        continue
+                    if current_section == 'authority' and ':' in line:
+                        parts = line.split(':')
+                        key = parts[0].strip().strip('"').strip("'")
+                        val = int(parts[1].strip())
+                        data['authority'][key] = val
+        except Exception:
+            pass
+            
+    auth_rules = data.get('authority', {})
+    default_auth = data.get('default', 5)
+    
+    # Matching rule: first substring match
+    for k, v in auth_rules.items():
+        if k in file_rel_path:
+            return v, 'unknown'
+    return default_auth, 'unknown'
+
+def update_knowledge_base(books_dir: Path, db_path: Path, force: bool = False, dry_run: bool = False) -> UpdateReport:
+    start_time = time.time()
+    report = UpdateReport()
+    
+    if not books_dir.exists() or not books_dir.is_dir():
+        report.errors.append(f"Books directory not found: {books_dir}")
+        return report
+        
+    manifest_path = books_dir / "_manifest.json"
+    sources_yaml_path = books_dir / "_sources.yaml"
+    
+    manifest = {"version": 1, "updated_at": "", "files": {}}
+    if manifest_path.exists():
+        try:
+            with open(manifest_path, 'r', encoding='utf-8') as f:
+                manifest = json.load(f)
+        except Exception as e:
+            report.errors.append(f"Failed to load manifest: {e}")
+            
+    # Connect and init DB (even for dry run, to do migration check)
+    conn = sqlite3.connect(str(db_path))
+    init_db(conn, model_name=DEFAULT_MODEL_NAME)
+    
+    # Check if migration needed
+    cur = conn.execute("SELECT COUNT(*) FROM sources")
+    sources_count = cur.fetchone()[0]
+    cur = conn.execute("SELECT COUNT(*) FROM books")
+    books_count = cur.fetchone()[0]
+    
+    # Ensure source_id column exists on chunks (for older DBs)
+    chunk_cols = [r[1] for r in conn.execute("PRAGMA table_info(chunks)")]
+    if "source_id" not in chunk_cols:
+        conn.execute("ALTER TABLE chunks ADD COLUMN source_id INTEGER REFERENCES sources(id)")
+        conn.commit()
+
+    if sources_count == 0 and books_count > 0 and not dry_run:
+        # Migrate books to sources
+        sys.stderr.write("Migrating legacy books table to sources table...\n")
+        books_rows = conn.execute("SELECT id, path, title, author, total_pages, ingested_at, file_hash FROM books").fetchall()
+        for row in books_rows:
+            b_id, b_path, b_title, b_author, b_pages, b_ingested, b_hash = row
+            try:
+                rel_path = str(Path(b_path).relative_to(books_dir.resolve()))
+            except ValueError:
+                rel_path = Path(b_path).name
+            
+            meta = json.dumps({"title": b_title, "author": b_author, "page_count": b_pages})
+            auth, kind = _get_authority(sources_yaml_path, rel_path)
+            
+            cur = conn.execute("""
+                INSERT INTO sources (path, sha256, kind, authority, metadata_json, ingested_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (rel_path, b_hash, kind, auth, meta, b_ingested))
+            new_source_id = cur.lastrowid
+            
+            conn.execute("UPDATE chunks SET source_id = ? WHERE book_id = ?", (new_source_id, b_id))
+            
+            # Add to manifest
+            manifest["files"][rel_path] = {
+                "sha256": b_hash,
+                "size": Path(b_path).stat().st_size if Path(b_path).exists() else 0,
+                "mtime": Path(b_path).stat().st_mtime if Path(b_path).exists() else 0,
+                "source_id": new_source_id,
+                "ingested_at": b_ingested
+            }
+        conn.commit()
+    
+    current_files = {}
+    for root, dirs, files in os.walk(books_dir):
+        for name in files:
+            p = Path(root) / name
+            if p.name.startswith("_"):
+                continue
+            if p.suffix.lower() in SUPPORTED_EXTENSIONS:
+                try:
+                    rel_path = str(p.relative_to(books_dir))
+                    current_files[rel_path] = p
+                except ValueError:
+                    continue
+                    
+    queued_ingest = []
+    queued_delete = []
+    
+    for rel_path, p in current_files.items():
+        try:
+            stat = p.stat()
+            size = stat.st_size
+            if size == 0:
+                manifest_entry = manifest["files"].get(rel_path)
+                if not manifest_entry:
+                    manifest["files"][rel_path] = {"sha256": "", "size": 0, "mtime": stat.st_mtime, "source_id": None, "ingested_at": datetime.now(UTC).isoformat()}
+                report.files_unchanged += 1
+                continue
+                
+            mtime = stat.st_mtime
+            
+            manifest_entry = manifest["files"].get(rel_path)
+            
+            # Fast path: check mtime and size first, only hash if force or mismatched
+            if not force and manifest_entry and manifest_entry.get("size") == size and manifest_entry.get("mtime") == mtime:
+                report.files_unchanged += 1
+                continue
+                
+            file_hash = file_sha256(p)
+            
+            if not manifest_entry:
+                queued_ingest.append((rel_path, p, file_hash, size, mtime, "new"))
+            else:
+                if manifest_entry.get("sha256") == file_hash and not force:
+                    # Just update mtime in manifest
+                    manifest["files"][rel_path]["mtime"] = mtime
+                    report.files_unchanged += 1
+                else:
+                    queued_ingest.append((rel_path, p, file_hash, size, mtime, "update"))
+        except Exception as e:
+            report.errors.append(f"{rel_path}: {e}")
+            
+    # Find deletions
+    for rel_path, entry in manifest["files"].items():
+        if rel_path not in current_files and entry.get("source_id") is not None:
+            queued_delete.append((rel_path, entry["source_id"]))
+            
+    if dry_run:
+        print("Knowledge base update (DRY RUN)")
+        print(f"  Books directory: {books_dir}")
+        print(f"  Database:        {db_path}")
+        print(f"\n  New files:       {len([x for x in queued_ingest if x[5] == 'new'])}")
+        print(f"  Updated:         {len([x for x in queued_ingest if x[5] == 'update'])}")
+        print(f"  Deleted:         {len(queued_delete)}")
+        print(f"  Unchanged:       {report.files_unchanged}")
+        conn.close()
+        return report
+        
+    tokenizer = get_tokenizer(DEFAULT_MODEL_NAME)
+    model = get_model(DEFAULT_MODEL_NAME)
+    
+    # Process deletions
+    for rel_path, source_id in queued_delete:
+        try:
+            old_chunk_ids = [row[0] for row in conn.execute("SELECT id FROM chunks WHERE source_id = ?", (source_id,)).fetchall()]
+            for cid in old_chunk_ids:
+                conn.execute("DELETE FROM chunks_vec WHERE chunk_id = ?", (cid,))
+            conn.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+            conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+            conn.commit()
+            del manifest["files"][rel_path]
+            report.files_deleted += 1
+            report.chunks_removed += len(old_chunk_ids)
+        except Exception as e:
+            report.errors.append(f"Failed to delete {rel_path}: {e}")
+            
+    # Process ingestions
+    for rel_path, p, file_hash, size, mtime, action in queued_ingest:
+        start_ingest = time.time()
+        try:
+            pages = extract_pages(p)
+            chunks = chunk_book_pages(pages, tokenizer)
+            metadata = extract_metadata(p)
+            metadata["page_count"] = len(pages)
+            meta_json = json.dumps(metadata)
+            
+            auth, kind = _get_authority(sources_yaml_path, rel_path)
+            now_iso = datetime.now(UTC).isoformat()
+            
+            if action == "update":
+                source_id = manifest["files"][rel_path]["source_id"]
+                old_chunk_ids = [row[0] for row in conn.execute("SELECT id FROM chunks WHERE source_id = ?", (source_id,)).fetchall()]
+                for cid in old_chunk_ids:
+                    conn.execute("DELETE FROM chunks_vec WHERE chunk_id = ?", (cid,))
+                conn.execute("DELETE FROM chunks WHERE source_id = ?", (source_id,))
+                
+                conn.execute("""
+                    UPDATE sources SET sha256 = ?, kind = ?, authority = ?, metadata_json = ?, ingested_at = ?
+                    WHERE id = ?
+                """, (file_hash, kind, auth, meta_json, now_iso, source_id))
+                
+                report.files_updated += 1
+                report.chunks_removed += len(old_chunk_ids)
+            else:
+                cur = conn.execute("""
+                    INSERT INTO sources (path, sha256, kind, authority, metadata_json, ingested_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (rel_path, file_hash, kind, auth, meta_json, now_iso))
+                source_id = cur.lastrowid
+                report.files_added += 1
+                
+            conn.commit()
+            
+            # Insert new chunks
+            chunk_rows = []
+            chunk_texts_to_embed = []
+            for chunk in chunks:
+                cur = conn.execute("""
+                    INSERT INTO chunks(book_id, source_id, page_number, chapter, section, text, token_count)
+                    VALUES (NULL, ?, ?, ?, ?, ?, ?)
+                """, (source_id, chunk.page_number, chunk.chapter, chunk.section, chunk.text, chunk.token_count))
+                cid = cur.lastrowid
+                chunk_texts_to_embed.append(f"{DOCUMENT_PREFIX}{chunk.text}")
+                chunk_rows.append(cid)
+                
+            report.chunks_added += len(chunk_rows)
+            
+            batch_size = 32
+            total_chunks = len(chunk_texts_to_embed)
+            for i in range(0, total_chunks, batch_size):
+                batch_texts = chunk_texts_to_embed[i : i + batch_size]
+                batch_ids = chunk_rows[i : i + batch_size]
+                embeddings = model.encode(batch_texts, normalize_embeddings=True, show_progress_bar=False)
+                for cid, emb in zip(batch_ids, embeddings):
+                    emb_bytes = struct.pack(f"{len(emb)}f", *emb)
+                    conn.execute("INSERT INTO chunks_vec(chunk_id, embedding) VALUES (?, ?)", (cid, emb_bytes))
+                    
+            conn.commit()
+            
+            # Run similarity detection
+            related_pairs = detect_related_chunks(db_path, source_id)
+            report.conflicts_detected += len(related_pairs)
+            
+            manifest["files"][rel_path] = {
+                "sha256": file_hash,
+                "size": size,
+                "mtime": mtime,
+                "source_id": source_id,
+                "ingested_at": now_iso
+            }
+            
+            dur = time.time() - start_ingest
+            print(f"  {rel_path} ....................... {len(chunks)} chunks ({dur:.1f}s)")
+            
+        except Exception as e:
+            report.errors.append(f"{rel_path}: {e}")
+            
+    manifest["updated_at"] = datetime.now(UTC).isoformat()
+    try:
+        with open(manifest_path, 'w', encoding='utf-8') as f:
+            json.dump(manifest, f, indent=2)
+    except Exception as e:
+        report.errors.append(f"Failed to save manifest: {e}")
+        
+    conn.close()
     report.duration_seconds = round(time.time() - start_time, 2)
     return report

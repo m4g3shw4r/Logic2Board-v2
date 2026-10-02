@@ -24,6 +24,13 @@ class EmbeddingModelMismatchError(Exception):
     """Raised when the database embedding model differs from the current model."""
 
 
+
+class RelatedChunkRef(BaseModel):
+    chunk_id: int
+    source_path: str
+    kind: str
+    similarity: float
+    snippet: str
 class SearchHit(BaseModel):
     """Vector search result representing a retrieved textbook chunk."""
     chunk_id: int
@@ -33,6 +40,9 @@ class SearchHit(BaseModel):
     section: str | None = None
     text: str
     score: float = Field(ge=0.0, le=1.0)
+    source_path: str | None = None
+    source_authority: int = 5
+    related_chunks: list[RelatedChunkRef] = Field(default_factory=list)
 
 
 class ChunkDetail(BaseModel):
@@ -118,41 +128,111 @@ def search(
             """
             SELECT
                 c.id,
-                b.title,
+                COALESCE(s.metadata_json, b.title) as b_title,
                 c.page_number,
                 c.chapter,
                 c.section,
                 c.text,
-                v.distance
+                v.distance,
+                s.path as source_path,
+                s.authority as source_authority
             FROM chunks_vec v
             JOIN chunks c ON c.id = v.chunk_id
-            JOIN books b ON b.id = c.book_id
+            LEFT JOIN sources s ON s.id = c.source_id
+            LEFT JOIN books b ON b.id = c.book_id
             WHERE v.embedding MATCH ? AND k = ?
             ORDER BY v.distance ASC
             """,
             (query_bytes, max(1, limit)),
         )
 
+        import json
         hits: list[SearchHit] = []
-        for row in cur.fetchall():
-            cid, b_title, page, ch, sec, text, dist = row
-            # Cosine similarity for normalized vectors: 1 - d^2/2
-            score = max(0.0, min(1.0, 1.0 - (float(dist) ** 2) / 2.0))
-            score = round(score, 4)
+        # Keep track of fetched source chunks to implement duplicate skipping
+        seen_texts = set()
+        
+        # Check if conflicts table exists
+        has_conflicts = False
+        try:
+            conn.execute("SELECT 1 FROM conflicts LIMIT 1")
+            has_conflicts = True
+        except sqlite3.OperationalError:
+            pass
 
-            if score >= min_score:
+        for row in cur.fetchall():
+            cid, b_title, page, ch, sec, text, dist, source_path, source_authority = row
+            
+            # Handle metadata_json or raw title fallback
+            title_str = "Unknown"
+            if b_title:
+                if b_title.startswith("{"):
+                    try:
+                        title_str = json.loads(b_title).get("title", "Unknown")
+                    except Exception:
+                        title_str = b_title
+                else:
+                    title_str = b_title
+                    
+            source_authority = source_authority if source_authority is not None else 5
+            
+            # Cosine similarity for normalized vectors: 1 - d^2/2
+            similarity = max(0.0, min(1.0, 1.0 - (float(dist) ** 2) / 2.0))
+            
+            # Apply authority bonus
+            final_score = similarity * (1 + 0.02 * (source_authority - 5))
+            final_score = min(1.0, round(final_score, 4))
+            
+            # Skip if this exact text is already in the search results
+            if text in seen_texts:
+                continue
+                
+            if final_score >= min_score:
+                seen_texts.add(text)
+                
+                related_refs = []
+                if has_conflicts:
+                    conflicts_cur = conn.execute("""
+                        SELECT 
+                            c2.id,
+                            c2.text,
+                            s2.path,
+                            cf.kind,
+                            cf.similarity
+                        FROM conflicts cf
+                        JOIN chunks c2 ON (cf.chunk_a_id = c2.id OR cf.chunk_b_id = c2.id)
+                        JOIN sources s2 ON s2.id = c2.source_id
+                        WHERE (cf.chunk_a_id = ? OR cf.chunk_b_id = ?) 
+                          AND c2.id != ?
+                    """, (cid, cid, cid))
+                    
+                    for cr in conflicts_cur.fetchall():
+                        r_cid, r_text, r_path, r_kind, r_sim = cr
+                        snippet = r_text[:100] + "..." if len(r_text) > 100 else r_text
+                        related_refs.append(RelatedChunkRef(
+                            chunk_id=r_cid,
+                            source_path=r_path,
+                            kind=r_kind,
+                            similarity=round(r_sim, 4),
+                            snippet=snippet.replace("\n", " ")
+                        ))
+                
                 hits.append(
                     SearchHit(
                         chunk_id=cid,
-                        book_title=b_title or "Unknown",
+                        book_title=title_str,
                         page_number=page,
                         chapter=ch,
                         section=sec,
                         text=text,
-                        score=score,
+                        score=final_score,
+                        source_path=source_path,
+                        source_authority=source_authority,
+                        related_chunks=related_refs
                     )
                 )
 
+        # Sort hits by final_score descending
+        hits.sort(key=lambda h: h.score, reverse=True)
         return hits
     finally:
         conn.close()
