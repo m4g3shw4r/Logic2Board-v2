@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from unittest.mock import patch
 
 
 def run_l2b(*args):
@@ -98,3 +99,29 @@ def test_cli_bom_nonexistent():
     assert res.returncode != 0
     assert "Error:" in res.stderr
 
+
+@patch("src.library.acquire.acquire_component")
+def test_cli_lib_acquire(mock_acquire, tmp_path):
+    import sys
+    from src.library.manager import LibraryEntry
+    mock_acquire.return_value = LibraryEntry(
+        mpn="TEST1",
+        provenance="skeleton",
+        acquired_at="2024-01-01"
+    )
+    res = run_l2b("lib-acquire", "TEST1", "--library-root", str(tmp_path))
+    assert res.returncode == 0
+    assert "Acquiring TEST1" in res.stdout
+
+def test_cli_lib_list(tmp_path):
+    res = run_l2b("lib-list", "--library-root", str(tmp_path))
+    assert res.returncode == 0
+    assert "MPN" in res.stdout
+
+def test_cli_lib_show_not_found(tmp_path):
+    res = run_l2b("lib-show", "NONEXISTENT", "--library-root", str(tmp_path))
+    assert res.returncode != 0
+
+def test_cli_lib_verify(tmp_path):
+    res = run_l2b("lib-verify", "--library-root", str(tmp_path))
+    assert res.returncode == 0

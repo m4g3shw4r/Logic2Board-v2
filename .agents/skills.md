@@ -126,3 +126,7 @@ This document defines the specialized technical skills and execution procedures 
 When the user adds files to \`books/\`, run \`l2b update-kb\` to sync.
 When the user asks "what do I know about X", use \`l2b lookup\` or the
 \`search_knowledge_base\` MCP tool. Report citations with book title and page.
+
+## Component Library
+
+Before proposing schematic work or using a part, ALWAYS use the `l2b lib-acquire` command or `acquire_component` MCP tool to download its datasheet, symbol, and footprint to the local library. Verify the provenance of generated assets.

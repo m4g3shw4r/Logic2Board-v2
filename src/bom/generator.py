@@ -48,6 +48,8 @@ class BomLineItem(BaseModel):
     extended_price_usd: float | None = None
     is_jlcpcb_basic: bool | None = None
     datasheet_url: str | None = None
+    symbol_path: str | None = None
+    footprint_path: str | None = None
     notes: list[str] = Field(default_factory=list)
 
 class BomReport(BaseModel):
@@ -88,6 +90,7 @@ def generate_bom(
     prefer_jlcpcb: bool = True,
     cache_only: bool = False,
     strict: bool = False,
+    library_root: Path | None = None,
 ) -> BomReport:
     circuit = read_file(pcb_path)
     
@@ -154,6 +157,15 @@ def generate_bom(
     line_items: list[BomLineItem] = []
     missing = []
     warnings = []
+    
+    lib_index = None
+    if library_root:
+        from src.library.manager import LibraryIndex
+        try:
+            lib_index = LibraryIndex(library_root / "index.db")
+        except Exception as e:
+            logger.warning(f"Could not load library index: {e}")
+
     
     for key, items in grouped_items.items():
         refs = sorted(i["ref"] for i in items)
@@ -258,7 +270,7 @@ def generate_bom(
                 
         extended_price = unit_price * total_qty if unit_price is not None else None
         
-        line_items.append(BomLineItem(
+        line_item = BomLineItem(
             refs=refs,
             value=val,
             package=package,
@@ -272,7 +284,15 @@ def generate_bom(
             is_jlcpcb_basic=candidate.is_jlcpcb_basic,
             datasheet_url=candidate.datasheet_url,
             notes=notes
-        ))
+        )
+        
+        if lib_index and candidate.mpn:
+            entry = lib_index.get(candidate.mpn)
+            if entry:
+                line_item.symbol_path = entry.symbol_path
+                line_item.footprint_path = entry.footprint_path
+                
+        line_items.append(line_item)
 
     subtotal_usd = sum(item.extended_price_usd for item in line_items if item.extended_price_usd)
     

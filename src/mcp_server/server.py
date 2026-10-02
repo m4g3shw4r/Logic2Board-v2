@@ -528,6 +528,46 @@ async def design_info() -> dict:
         logger.error("design_info error: %s", exc)
         return {"error": str(exc)}
 
+@server.tool("acquire_component")
+async def mcp_acquire_component(mpn_or_lcsc: str) -> dict[str, Any]:
+    """Acquire a component and generate symbol, footprint, and datasheet."""
+    def _run():
+        from src.library.acquire import acquire_component
+        from pathlib import Path
+        entry = acquire_component(mpn_or_lcsc, Path("library"))
+        return entry.model_dump()
+    try:
+        return await asyncio.to_thread(_run)
+    except Exception as exc:
+        return {"error": str(exc)}
+
+@server.tool("list_library_components")
+async def mcp_list_library_components() -> list[dict[str, Any]]:
+    """List all components in the library."""
+    def _run():
+        from src.library.manager import LibraryIndex
+        from pathlib import Path
+        idx = LibraryIndex(Path("library/index.db"))
+        return [e.model_dump() for e in idx.list_all()]
+    try:
+        return await asyncio.to_thread(_run)
+    except Exception as exc:
+        return [{"error": str(exc)}]
+
+@server.tool("get_library_component")
+async def mcp_get_library_component(mpn: str) -> dict[str, Any]:
+    """Get details of a specific component from the library."""
+    def _run():
+        from src.library.manager import LibraryIndex
+        from pathlib import Path
+        idx = LibraryIndex(Path("library/index.db"))
+        entry = idx.get(mpn)
+        return entry.model_dump() if entry else {"error": "Not found"}
+    try:
+        return await asyncio.to_thread(_run)
+    except Exception as exc:
+        return {"error": str(exc)}
+
 
 def create_server() -> MCPServer:
     """Factory creating configured MCPServer instance."""
