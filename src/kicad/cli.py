@@ -105,6 +105,24 @@ class DrcResult:
     raw_report: dict[str, Any] | None = None
 
 
+@dataclass
+class ErcResult:
+    """Structured outcome of a kicad-cli sch erc execution."""
+
+    outcome: str  # "pass", "violations_found", or "fail"
+    exit_code: int
+    command: list[str]
+    report_path: Path | None = None
+    kicad_version: str | None = None
+    violations: list[dict[str, Any]] = field(default_factory=list)
+    violations_count: int = 0
+    sheets: list[dict[str, Any]] = field(default_factory=list)
+    stderr: str = ""
+    filtered_noise: list[str] = field(default_factory=list)
+    logged_warnings: list[str] = field(default_factory=list)
+    raw_report: dict[str, Any] | None = None
+
+
 def run_pcb_drc(
     source_pcb: str | Path,
     executable: str = DEFAULT_KICAD_CLI,
@@ -214,6 +232,122 @@ def run_pcb_drc(
             violations_count=len(violations),
             unconnected_items=unconnected,
             unconnected_count=len(unconnected),
+            stderr=filtered_stderr,
+            filtered_noise=filtered_noise,
+            logged_warnings=logged_warnings,
+            raw_report=raw_report,
+        )
+
+
+def run_schematic_erc(
+    source_sch: str | Path,
+    executable: str = DEFAULT_KICAD_CLI,
+    severity_all: bool = True,
+    log_file: Path | str | None = None,
+    timeout_seconds: float = 30.0,
+    ignore_types: list[str] | None = None,
+) -> ErcResult:
+    """Run native KiCad ERC in an isolated temporary staging environment.
+
+    Guarantees the input source_sch is never modified by running against a staged copy.
+    Cleans up all temporary by-products.
+
+    Args:
+        source_sch: Path to input .kicad_sch file.
+        executable: Path to kicad-cli executable.
+        severity_all: Whether to pass --severity-all to capture all violation tiers.
+        log_file: Custom warning log file destination.
+        timeout_seconds: Subprocess timeout in seconds.
+        ignore_types: Optional list of violation type strings to filter out.
+
+    Returns:
+        ErcResult containing parsed violations, counts, and filtered diagnostics.
+
+    Raises:
+        FileNotFoundError: If source_sch does not exist.
+        RuntimeError: If execution fails fatally or report generation fails.
+    """
+    src_path = Path(source_sch).resolve()
+    if not src_path.exists():
+        raise FileNotFoundError(f"Source schematic file not found: {src_path}")
+
+    # Isolated staging directory
+    with tempfile.TemporaryDirectory(prefix="l2b_sch_erc_") as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        staged_sch = tmp_dir / src_path.name
+        shutil.copy2(src_path, staged_sch)
+
+        report_file = tmp_dir / f"{src_path.stem}.erc.json"
+
+        cmd = [
+            executable,
+            "sch",
+            "erc",
+            "--format",
+            "json",
+            "--output",
+            str(report_file),
+        ]
+        if severity_all:
+            cmd.append("--severity-all")
+        cmd.append(str(staged_sch))
+
+        env = get_kicad_env()
+
+        proc = subprocess.run(
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout_seconds,
+        )
+
+        filtered_stderr, filtered_noise, logged_warnings = filter_kicad_stderr(
+            proc.stderr, log_file=log_file
+        )
+
+        raw_report: dict[str, Any] | None = None
+        sheets: list[dict[str, Any]] = []
+        violations: list[dict[str, Any]] = []
+        kicad_ver: str | None = None
+
+        if report_file.exists():
+            try:
+                with open(report_file, "r", encoding="utf-8") as f:
+                    raw_report = json.load(f)
+                kicad_ver = raw_report.get("kicad_version")
+                sheets = raw_report.get("sheets") or []
+                for sheet in sheets:
+                    for v in sheet.get("violations") or []:
+                        violations.append(v)
+            except (json.JSONDecodeError, OSError) as err:
+                if proc.returncode == 0:
+                    raise RuntimeError(f"KiCad ERC produced unparseable JSON report: {err}")
+
+        if ignore_types:
+            ignored_set = set(ignore_types)
+            violations = [v for v in violations if v.get("type") not in ignored_set]
+
+        # Non-zero exit code when report wasn't generated indicates operational failure
+        if proc.returncode != 0 and raw_report is None:
+            return ErcResult(
+                outcome="fail",
+                exit_code=proc.returncode,
+                command=cmd,
+                stderr=filtered_stderr,
+                filtered_noise=filtered_noise,
+                logged_warnings=logged_warnings,
+            )
+
+        return ErcResult(
+            outcome="pass" if len(violations) == 0 else "violations_found",
+            exit_code=proc.returncode,
+            command=cmd,
+            kicad_version=kicad_ver,
+            violations=violations,
+            violations_count=len(violations),
+            sheets=sheets,
             stderr=filtered_stderr,
             filtered_noise=filtered_noise,
             logged_warnings=logged_warnings,

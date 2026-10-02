@@ -12,10 +12,12 @@ from src.kicad.cli import (
     DEFAULT_LOG_FILE,
     DEFAULT_SYMBOL_DIR,
     DrcResult,
+    ErcResult,
     export_schematic_netlist,
     filter_kicad_stderr,
     get_kicad_env,
     run_pcb_drc,
+    run_schematic_erc,
 )
 from src.kicad.reader import (
     SUPPORTED_FORMATS,
@@ -52,6 +54,8 @@ __all__ = [
     # cli
     "DrcResult",
     "run_pcb_drc",
+    "ErcResult",
+    "run_schematic_erc",
     "export_schematic_netlist",
     "filter_kicad_stderr",
     "get_kicad_env",

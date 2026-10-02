@@ -39,6 +39,7 @@ from src.core.transactions import (
     stable_json,
     transaction_paths,
     validate_path_syntax,
+    path_policy,
 )
 
 __all__ = [
@@ -59,6 +60,7 @@ __all__ = [
     "canonical_source",
     "transaction_paths",
     "validate_path_syntax",
+    "path_policy",
     "sha256_bytes",
     "stable_json",
     "PathConfinementError",

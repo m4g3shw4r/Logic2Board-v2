@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 import uuid
 from collections.abc import Callable
@@ -178,6 +179,56 @@ def canonical_roots(roots: list[str | Path]) -> list[Path]:
         result.append(p)
 
     return result
+
+
+def path_policy(
+    path: str | Path,
+    roots: list[str | Path] | None = None,
+    must_exist: bool = True,
+) -> Path:
+    """Validate that path complies with boundary policy and is confined to allowed workspace roots.
+
+    Args:
+        path: Path string or Path object to validate.
+        roots: Optional allowed root directories. Defaults to workspace root and temp directory.
+        must_exist: If True, asserts the target path exists.
+
+    Returns:
+        Resolved absolute Path.
+
+    Raises:
+        PathConfinementError: If syntax violates confinement or escapes allowed roots.
+        FileNotFoundError: If must_exist is True and path does not exist.
+    """
+    path_str = str(path)
+    validate_path_syntax(path_str)
+
+    if roots:
+        allowed = canonical_roots(roots)
+    else:
+        allowed = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+        env_roots = os.environ.get("L2B_ALLOWED_ROOTS")
+        if env_roots:
+            for r in env_roots.split(os.pathsep):
+                if r.strip():
+                    p = Path(r.strip()).resolve()
+                    if p.is_dir() and p not in allowed:
+                        allowed.append(p)
+
+    raw_p = Path(path_str)
+    check_p = (allowed[0] / raw_p) if not raw_p.is_absolute() else raw_p
+
+    if check_p.is_symlink():
+        raise PathConfinementError(f"Symlinks are disallowed: {path}")
+
+    resolved = check_p.resolve()
+    if not any(resolved == r or r in resolved.parents for r in allowed):
+        raise PathConfinementError(f"Path escapes allowed workspace roots: {path}")
+
+    if must_exist and not resolved.exists():
+        raise FileNotFoundError(f"Path does not exist: {path}")
+
+    return resolved
 
 
 class StoragePaths(dict):
