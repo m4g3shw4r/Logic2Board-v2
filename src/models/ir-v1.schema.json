@@ -1,0 +1,1153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Logic2Board IR 1.0.0",
+  "type": "object",
+  "properties": {
+    "irVersion": {
+      "const": "1.0.0"
+    },
+    "units": {
+      "type": "object",
+      "properties": {
+        "length": {
+          "const": "mm"
+        },
+        "angle": {
+          "const": "deg"
+        }
+      },
+      "required": [
+        "length",
+        "angle"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "schematic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/schematic"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "board": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/board"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    }
+  },
+  "required": [
+    "irVersion",
+    "units",
+    "sources",
+    "schematic",
+    "board",
+    "findings"
+  ],
+  "$defs": {
+    "state": {
+      "enum": [
+        "verified",
+        "provisional",
+        "unknown",
+        "conflicting",
+        "stale",
+        "blocked"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "sourceId",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "sourceId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "rotation": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "raw": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "token",
+        "text",
+        "provenance"
+      ]
+    },
+    "unsupported": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "state": {
+          "const": "unknown"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "text",
+        "provenance",
+        "state",
+        "reason"
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "state",
+        "severity",
+        "message",
+        "action",
+        "entities",
+        "provenance"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "format": {
+          "type": "string"
+        },
+        "formatVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adapter": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sha256",
+        "format",
+        "formatVersion",
+        "adapter"
+      ]
+    },
+    "pin": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "number": {
+          "$ref": "#/$defs/observation1"
+        },
+        "name": {
+          "$ref": "#/$defs/observation1"
+        },
+        "electricalType": {
+          "$ref": "#/$defs/observation1"
+        },
+        "net": {
+          "$ref": "#/$defs/observation1"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "number",
+        "name",
+        "electricalType",
+        "net"
+      ]
+    },
+    "instance": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference": {
+          "$ref": "#/$defs/observation1"
+        },
+        "unit": {
+          "$ref": "#/$defs/observation2"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "project",
+        "path",
+        "reference",
+        "unit",
+        "provenance"
+      ]
+    },
+    "symbol": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "reference": {
+          "$ref": "#/$defs/observation1"
+        },
+        "value": {
+          "$ref": "#/$defs/observation1"
+        },
+        "footprint": {
+          "$ref": "#/$defs/observation1"
+        },
+        "libraryId": {
+          "$ref": "#/$defs/observation1"
+        },
+        "unit": {
+          "$ref": "#/$defs/observation2"
+        },
+        "onBoard": {
+          "$ref": "#/$defs/observation3"
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pin"
+          }
+        },
+        "pinInventory": {
+          "$ref": "#/$defs/observation3"
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/instance"
+          }
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "reference",
+        "value",
+        "footprint",
+        "libraryId",
+        "unit",
+        "onBoard",
+        "pins",
+        "pinInventory",
+        "instances",
+        "ruleMetadata"
+      ]
+    },
+    "netMember": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "$ref": "#/$defs/observation1"
+        },
+        "pin": {
+          "$ref": "#/$defs/observation1"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "reference",
+        "pin",
+        "provenance"
+      ]
+    },
+    "schematicNet": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/observation1"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/netMember"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "name",
+        "members"
+      ]
+    },
+    "sheet": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/observation1"
+        },
+        "file": {
+          "$ref": "#/$defs/observation1"
+        },
+        "raw": {
+          "$ref": "#/$defs/raw"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "name",
+        "file",
+        "raw"
+      ]
+    },
+    "schematic": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/symbol"
+          }
+        },
+        "nets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schematicNet"
+          }
+        },
+        "connectivity": {
+          "$ref": "#/$defs/observation3"
+        },
+        "hierarchy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sheet"
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unsupported"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "symbols",
+        "nets",
+        "connectivity",
+        "hierarchy",
+        "unknown"
+      ]
+    },
+    "pad": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "number": {
+          "$ref": "#/$defs/observation1"
+        },
+        "type": {
+          "$ref": "#/$defs/observation1"
+        },
+        "shape": {
+          "$ref": "#/$defs/observation1"
+        },
+        "net": {
+          "$ref": "#/$defs/observation1"
+        },
+        "pinFunction": {
+          "$ref": "#/$defs/observation1"
+        },
+        "pinType": {
+          "$ref": "#/$defs/observation1"
+        },
+        "position": {
+          "$ref": "#/$defs/observation5"
+        },
+        "size": {
+          "$ref": "#/$defs/observation5"
+        },
+        "layers": {
+          "$ref": "#/$defs/observation6"
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "number",
+        "type",
+        "shape",
+        "net",
+        "pinFunction",
+        "pinType",
+        "position",
+        "size",
+        "layers",
+        "ruleMetadata"
+      ]
+    },
+    "footprint": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "reference": {
+          "$ref": "#/$defs/observation1"
+        },
+        "value": {
+          "$ref": "#/$defs/observation1"
+        },
+        "libraryId": {
+          "$ref": "#/$defs/observation1"
+        },
+        "layer": {
+          "$ref": "#/$defs/observation1"
+        },
+        "schematicPath": {
+          "$ref": "#/$defs/observation1"
+        },
+        "position": {
+          "$ref": "#/$defs/observation5"
+        },
+        "placement": {
+          "$ref": "#/$defs/observation7"
+        },
+        "attributes": {
+          "$ref": "#/$defs/observation6"
+        },
+        "pads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pad"
+          }
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "reference",
+        "value",
+        "libraryId",
+        "layer",
+        "schematicPath",
+        "position",
+        "placement",
+        "attributes",
+        "pads",
+        "ruleMetadata"
+      ]
+    },
+    "boardNet": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "code": {
+          "$ref": "#/$defs/observation1"
+        },
+        "name": {
+          "$ref": "#/$defs/observation1"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "code",
+        "name"
+      ]
+    },
+    "track": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "layer": {
+          "$ref": "#/$defs/observation1"
+        },
+        "net": {
+          "$ref": "#/$defs/observation1"
+        },
+        "width": {
+          "$ref": "#/$defs/observation2"
+        },
+        "start": {
+          "$ref": "#/$defs/observation5"
+        },
+        "end": {
+          "$ref": "#/$defs/observation5"
+        },
+        "mid": {
+          "$ref": "#/$defs/observation5"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "layer",
+        "net",
+        "width",
+        "start",
+        "end",
+        "mid",
+        "kind"
+      ]
+    },
+    "via": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "net": {
+          "$ref": "#/$defs/observation1"
+        },
+        "size": {
+          "$ref": "#/$defs/observation2"
+        },
+        "drill": {
+          "$ref": "#/$defs/observation2"
+        },
+        "position": {
+          "$ref": "#/$defs/observation5"
+        },
+        "layers": {
+          "$ref": "#/$defs/observation6"
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "net",
+        "size",
+        "drill",
+        "position",
+        "layers",
+        "ruleMetadata"
+      ]
+    },
+    "zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "net": {
+          "$ref": "#/$defs/observation1"
+        },
+        "layers": {
+          "$ref": "#/$defs/observation6"
+        },
+        "keepout": {
+          "$ref": "#/$defs/observation3"
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "net",
+        "layers",
+        "keepout",
+        "ruleMetadata"
+      ]
+    },
+    "layer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/observation1"
+        },
+        "type": {
+          "$ref": "#/$defs/observation1"
+        },
+        "ordinal": {
+          "$ref": "#/$defs/observation2"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "name",
+        "type",
+        "ordinal"
+      ]
+    },
+    "outline": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "layer": {
+          "$ref": "#/$defs/observation1"
+        },
+        "start": {
+          "$ref": "#/$defs/observation5"
+        },
+        "end": {
+          "$ref": "#/$defs/observation5"
+        },
+        "mid": {
+          "$ref": "#/$defs/observation5"
+        },
+        "center": {
+          "$ref": "#/$defs/observation5"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "raw": {
+          "$ref": "#/$defs/raw"
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "layer",
+        "start",
+        "end",
+        "mid",
+        "center",
+        "kind",
+        "raw"
+      ]
+    },
+    "board": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        },
+        "thickness": {
+          "$ref": "#/$defs/observation2"
+        },
+        "footprints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/footprint"
+          }
+        },
+        "nets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/boardNet"
+          }
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          }
+        },
+        "vias": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/via"
+          }
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zone"
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layer"
+          }
+        },
+        "outline": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/outline"
+          }
+        },
+        "outlineComplete": {
+          "type": "boolean"
+        },
+        "ruleMetadata": {
+          "$ref": "#/$defs/observation4"
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unsupported"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "provenance",
+        "thickness",
+        "footprints",
+        "nets",
+        "tracks",
+        "vias",
+        "zones",
+        "layers",
+        "outline",
+        "outlineComplete",
+        "ruleMetadata",
+        "unknown"
+      ]
+    },
+    "observation1": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation2": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation3": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation4": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/raw"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation5": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation6": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    },
+    "observation7": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "enum": [
+                "position_recorded",
+                "unplaced",
+                "unknown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenance"
+          }
+        }
+      },
+      "required": [
+        "value",
+        "state",
+        "provenance"
+      ]
+    }
+  }
+}

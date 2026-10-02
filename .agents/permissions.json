@@ -1,0 +1,6 @@
+{
+  "deny": [
+    "read_file(*.pdf)",
+    "read_file(**/*.pdf)"
+  ]
+}

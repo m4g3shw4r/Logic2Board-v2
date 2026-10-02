@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "requirementsHash": "77143b48c7096825d3c9f63021398df42416c93844a0871ff55181a197f9fc5b",
+  "parts": [
+    {
+      "reference": "U1",
+      "manufacturer": "Texas Instruments",
+      "mpn": "TLV75533PDBVR",
+      "package": {
+        "code": "SOT-23-5",
+        "pinCount": 5
+      },
+      "footprintId": "Package_TO_SOT_SMD:SOT-23-5",
+      "footprintHash": "684a94089f59798a46492dac8dd0242edfa4d915e76a210abdca369e4faa4f9b",
+      "pinMap": [
+        { "number": "1", "name": "IN", "pad": "1" },
+        { "number": "2", "name": "GND", "pad": "2" },
+        { "number": "3", "name": "EN", "pad": "3" },
+        { "number": "4", "name": "NC", "pad": "4" },
+        { "number": "5", "name": "OUT", "pad": "5" }
+      ],
+      "sources": [
+        {
+          "id": "ti-tlv755p-datasheet",
+          "url": "https://www.ti.com/lit/ds/symlink/tlv755p.pdf",
+          "retrievedAt": "2026-09-09",
+          "locator": "SBVS320D, sections 4, 5.3-5.5, 7.1 and 7.4",
+          "claims": {
+            "packageCode": "SOT-23-5",
+            "pinCount": 5,
+            "pinAssignment": "1 IN, 2 GND, 3 EN, 4 NC, 5 OUT"
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["ti-tlv755p-datasheet"],
+        "state": "reviewed",
+        "scope": "pin assignment and operating envelope"
+      },
+      "assessments": [
+        {
+          "id": "thermal-board-applicability",
+          "state": "provisional",
+          "statement": "Datasheet thermal resistance is screening evidence and is not board-specific."
+        }
+      ]
+    },
+    {
+      "reference": "C1",
+      "manufacturer": "TDK",
+      "mpn": "C3216X7R1H106K160AC",
+      "package": {
+        "code": "1206",
+        "pinCount": 2
+      },
+      "footprintId": "Capacitor_SMD:C_1206_3216Metric",
+      "footprintHash": "420c3ac494743fbc47653b6e7d0107d51620e25c77eaf73f083e799807fd1381",
+      "pinMap": [
+        { "number": "1", "name": "terminal 1", "pad": "1" },
+        { "number": "2", "name": "terminal 2", "pad": "2" }
+      ],
+      "sources": [
+        {
+          "id": "tdk-product-page",
+          "url": "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C3216X7R1H106K160AC",
+          "retrievedAt": "2026-09-09",
+          "locator": "Size, Electrical Characteristics, Other and Characteristic Graph sections",
+          "claims": {
+            "packageCode": "1206",
+            "pinCount": 2,
+            "nominalCapacitance": "10uF"
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["tdk-product-page"],
+        "state": "reviewed",
+        "scope": "identity and nominal electrical characteristics"
+      },
+      "assessments": [
+        {
+          "id": "effective-capacitance",
+          "state": "provisional",
+          "statement": "Bias, tolerance, temperature and aging allowances are screening assumptions, not guaranteed minimum characteristics."
+        }
+      ]
+    },
+    {
+      "reference": "C2",
+      "manufacturer": "TDK",
+      "mpn": "C3216X7R1H106K160AC",
+      "package": {
+        "code": "1206",
+        "pinCount": 2
+      },
+      "footprintId": "Capacitor_SMD:C_1206_3216Metric",
+      "footprintHash": "420c3ac494743fbc47653b6e7d0107d51620e25c77eaf73f083e799807fd1381",
+      "pinMap": [
+        { "number": "1", "name": "terminal 1", "pad": "1" },
+        { "number": "2", "name": "terminal 2", "pad": "2" }
+      ],
+      "sources": [
+        {
+          "id": "tdk-product-page",
+          "url": "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C3216X7R1H106K160AC",
+          "retrievedAt": "2026-09-09",
+          "locator": "Size, Electrical Characteristics, Other and Characteristic Graph sections",
+          "claims": {
+            "packageCode": "1206",
+            "pinCount": 2,
+            "nominalCapacitance": "10uF"
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["tdk-product-page"],
+        "state": "reviewed",
+        "scope": "identity and nominal electrical characteristics"
+      },
+      "assessments": [
+        {
+          "id": "effective-capacitance",
+          "state": "provisional",
+          "statement": "Bias, tolerance, temperature and aging allowances are screening assumptions, not guaranteed minimum characteristics."
+        }
+      ]
+    },
+    {
+      "reference": "J1",
+      "manufacturer": "Würth Elektronik",
+      "mpn": "61300211121",
+      "package": {
+        "code": "1x02 2.54mm vertical",
+        "pinCount": 2
+      },
+      "footprintId": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "footprintHash": "e5c0d699660a4479fa2414cc5be1835c6f52a38630dd85a2d18aab4dcd3ff8e5",
+      "pinMap": [
+        { "number": "1", "name": "pin 1", "pad": "1" },
+        { "number": "2", "name": "pin 2", "pad": "2" }
+      ],
+      "sources": [
+        {
+          "id": "wurth-61300211121-datasheet",
+          "url": "https://www.we-online.com/components/products/datasheet/61300211121.pdf",
+          "retrievedAt": "2026-09-09",
+          "locator": "revision 003.000, 2023-01-08, pages 1-2",
+          "claims": {
+            "packageCode": "1x02 2.54mm vertical",
+            "pinCount": 2
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["wurth-61300211121-datasheet"],
+        "state": "reviewed",
+        "scope": "identity, pitch and pin numbering"
+      },
+      "assessments": [
+        {
+          "id": "mechanical-fit",
+          "state": "provisional",
+          "statement": "Native drill geometry remains subject to fabrication and mating validation."
+        }
+      ]
+    },
+    {
+      "reference": "J2",
+      "manufacturer": "Würth Elektronik",
+      "mpn": "61300211121",
+      "package": {
+        "code": "1x02 2.54mm vertical",
+        "pinCount": 2
+      },
+      "footprintId": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "footprintHash": "e5c0d699660a4479fa2414cc5be1835c6f52a38630dd85a2d18aab4dcd3ff8e5",
+      "pinMap": [
+        { "number": "1", "name": "pin 1", "pad": "1" },
+        { "number": "2", "name": "pin 2", "pad": "2" }
+      ],
+      "sources": [
+        {
+          "id": "wurth-61300211121-datasheet",
+          "url": "https://www.we-online.com/components/products/datasheet/61300211121.pdf",
+          "retrievedAt": "2026-09-09",
+          "locator": "revision 003.000, 2023-01-08, pages 1-2",
+          "claims": {
+            "packageCode": "1x02 2.54mm vertical",
+            "pinCount": 2
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["wurth-61300211121-datasheet"],
+        "state": "reviewed",
+        "scope": "identity, pitch and pin numbering"
+      },
+      "assessments": [
+        {
+          "id": "mechanical-fit",
+          "state": "provisional",
+          "statement": "Native drill geometry remains subject to fabrication and mating validation."
+        }
+      ]
+    },
+    {
+      "reference": "J3",
+      "manufacturer": "Würth Elektronik",
+      "mpn": "61300211121",
+      "package": {
+        "code": "1x02 2.54mm vertical",
+        "pinCount": 2
+      },
+      "footprintId": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "footprintHash": "e5c0d699660a4479fa2414cc5be1835c6f52a38630dd85a2d18aab4dcd3ff8e5",
+      "pinMap": [
+        { "number": "1", "name": "pin 1", "pad": "1" },
+        { "number": "2", "name": "pin 2", "pad": "2" }
+      ],
+      "sources": [
+        {
+          "id": "wurth-61300211121-datasheet",
+          "url": "https://www.we-online.com/components/products/datasheet/61300211121.pdf",
+          "retrievedAt": "2026-09-09",
+          "locator": "revision 003.000, 2023-01-08, pages 1-2",
+          "claims": {
+            "packageCode": "1x02 2.54mm vertical",
+            "pinCount": 2
+          }
+        }
+      ],
+      "sourceReview": {
+        "reviewer": "Logic2Board research review",
+        "reviewedAt": "2026-09-09",
+        "sourceIds": ["wurth-61300211121-datasheet"],
+        "state": "reviewed",
+        "scope": "identity, pitch and pin numbering"
+      },
+      "assessments": [
+        {
+          "id": "mechanical-fit",
+          "state": "provisional",
+          "statement": "Native drill geometry remains subject to fabrication and mating validation."
+        }
+      ]
+    }
+  ]
+}
