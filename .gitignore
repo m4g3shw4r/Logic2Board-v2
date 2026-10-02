@@ -7,3 +7,5 @@ __pycache__/
 skidl_REPL.erc
 *.erc
 books/
+*.db
+data/

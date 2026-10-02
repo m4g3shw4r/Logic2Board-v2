@@ -7,7 +7,10 @@ MPN deduplication, heuristic part selection, and conversion to Phase 1 PartEvide
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, Field
 
 from src.core.transactions import sha256_bytes
 from src.models.evidence import (
@@ -25,6 +28,7 @@ from src.sourcing.lcsc import LcscClient
 from src.sourcing.mouser import MouserClient
 from src.sourcing.octopart import OctopartClient
 from src.sourcing.types import (
+    EasyedaComponent,
     PartCandidate,
     PartSearchQuery,
     PartSearchResult,
@@ -281,3 +285,87 @@ def select_best_part(
 ) -> PartCandidate | None:
     """Heuristically select best component satisfying requirements."""
     return get_default_aggregator().select_best_part(query, prefer_jlcpcb_basic=prefer_jlcpcb_basic)
+
+
+class ConvertedPart(BaseModel):
+    """Result of fetching an LCSC component and converting its EasyEDA data to KiCad."""
+    lcsc_code: str
+    candidate: PartCandidate | None = None
+    easyeda: EasyedaComponent | None = None
+    symbol_path: Path | None = None
+    footprint_path: Path | None = None
+    warnings: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+def fetch_and_convert_part(
+    lcsc_code: str,
+    output_dir: Path,
+    cache: Any | None = None,
+    http_client: Any | None = None,
+) -> ConvertedPart:
+    """Fetch an LCSC component and convert its EasyEDA models into KiCad symbol and footprint.
+
+    Combines EasyEDA fetch + convert_both + returns paths plus the PartCandidate from LCSC.
+
+    Args:
+        lcsc_code: LCSC part number (e.g. 'C25804')
+        output_dir: Target directory where symbol and footprint files will be written
+        cache: Optional SourcingCache instance
+        http_client: Optional httpx.Client instance
+
+    Returns:
+        ConvertedPart with paths and candidate details.
+    """
+    from src.sourcing.easyeda import fetch_easyeda_component
+    from src.kicad.easyeda_converter import convert_both
+
+    code = lcsc_code.strip()
+    candidate: PartCandidate | None = None
+    easyeda: EasyedaComponent | None = None
+    warnings: list[str] = []
+
+    # 1. Fetch LCSC part candidate/detail
+    try:
+        lcsc_client = LcscClient(cache=cache, http_client=http_client)
+        candidate = lcsc_client.get_part(code)
+    except Exception as exc:
+        warnings.append(f"LCSC part detail fetch warning: {exc}")
+
+    # 2. Fetch EasyEDA component
+    try:
+        easyeda = fetch_easyeda_component(code, cache=cache, http_client=http_client)
+    except Exception as exc:
+        return ConvertedPart(
+            lcsc_code=code,
+            candidate=candidate,
+            error=f"EasyEDA fetch failed: {exc}",
+            warnings=warnings,
+        )
+
+    # 3. Convert both symbol and footprint
+    sym_dir = output_dir / "symbols"
+    fp_dir = output_dir / "footprints"
+    sym_dir.mkdir(parents=True, exist_ok=True)
+    fp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        res = convert_both(easyeda, sym_dir, fp_dir)
+        warnings.extend(res.warnings)
+        return ConvertedPart(
+            lcsc_code=code,
+            candidate=candidate,
+            easyeda=easyeda,
+            symbol_path=res.symbol_path,
+            footprint_path=res.footprint_path,
+            warnings=warnings,
+            error=res.error,
+        )
+    except Exception as exc:
+        return ConvertedPart(
+            lcsc_code=code,
+            candidate=candidate,
+            easyeda=easyeda,
+            error=f"Conversion failed: {exc}",
+            warnings=warnings,
+        )

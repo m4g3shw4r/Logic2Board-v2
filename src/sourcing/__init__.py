@@ -7,7 +7,9 @@ multi-provider aggregation, and evidence model generation.
 
 from src.sourcing.aggregator import (
     AggregateSearchResult,
+    ConvertedPart,
     PartAggregator,
+    fetch_and_convert_part,
     find_part_by_mpn,
     get_default_aggregator,
     search_all,
@@ -89,4 +91,6 @@ __all__ = [
     "find_part_by_mpn",
     "select_best_part",
     "to_part_evidence",
+    "ConvertedPart",
+    "fetch_and_convert_part",
 ]
