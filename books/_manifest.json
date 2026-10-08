@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-10-02T17:00:08.757196+00:00",
+  "updated_at": "2026-10-08T08:54:26.062246+00:00",
   "files": {
     "Noise and Other Interfering Signals (Ralph Morrison).pdf": {
       "sha256": "d2d1983686abbdee1a65b37f275383f90909f4812d0bb3945347155e0be1692c",
@@ -78,6 +78,13 @@
       "mtime": 1790935647.407421,
       "source_id": 11,
       "ingested_at": "2026-10-02T16:38:27.944270+00:00"
+    },
+    "PCB design tutorial (Jones D.).pdf": {
+      "sha256": "aedfdcb1613a2e1782fff538321d20897003286612ed7828f957225ef4b3fbc7",
+      "size": 394147,
+      "mtime": 1791008146.8195996,
+      "source_id": 12,
+      "ingested_at": "2026-10-03T06:18:44.397653+00:00"
     }
   }
 }
