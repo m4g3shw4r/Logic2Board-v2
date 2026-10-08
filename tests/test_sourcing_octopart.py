@@ -128,6 +128,7 @@ def test_octopart_mock_graphql_parsing(tmp_path: Path):
 
 
 @pytest.mark.skipif(not os.environ.get("NEXAR_CLIENT_ID"), reason="NEXAR_CLIENT_ID not configured")
+@pytest.mark.network
 def test_octopart_search_live():
     """Live test for Octopart / Nexar when credentials exist."""
     client = OctopartClient()
