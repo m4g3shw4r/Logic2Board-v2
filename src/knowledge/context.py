@@ -50,6 +50,9 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
 
     # Propagation / resonance
     "propagation_velocity_m_s", "f_res_hz", "wavelength_m",
+
+    "switching_loop_area_mm2",
+    "return_plane_gap_length_m",
 })
 
 
