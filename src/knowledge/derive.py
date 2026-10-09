@@ -25,9 +25,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.knowledge.expr import (
+    ExprError,
+    Value,
+    evaluate,
+    parse,
+)
 from src.knowledge.facts import Basis, Fact, FactKind
 from src.knowledge.predicate import Tri, evaluate as eval_pred
 from src.knowledge.query import FactStore
+from src.knowledge.units import DIMENSIONLESS
 
 
 # Empirical beats spec beats derived beats heuristic. Higher wins.
@@ -77,6 +84,7 @@ class Derivation:
     recommended: Any
     chain: list[Step] = field(default_factory=list)
     conflicts: list[Conflict] = field(default_factory=list)
+    unbound: list[Fact] = field(default_factory=list)
 
     def explain(self) -> str:
         lines = [f"Target:      {self.target}"]
@@ -91,6 +99,13 @@ class Derivation:
                 f"  {b.op:<3} {b.value!r:<12} [{b.fact.id}]"
                 f"  {c.book} p.{c.page} (auth={c.authority}, basis={b.fact.basis.value})"
             )
+        if self.unbound:
+            lines.append("")
+            lines.append(f"Matched but limit unresolved ({len(self.unbound)}):")
+            for f in self.unbound:
+                lines.append(
+                    f"  - {f.id} (missing context field for limit_expr)"
+                )
         if self.conflicts:
             lines.append("")
             lines.append(f"Conflicts ({len(self.conflicts)}):")
@@ -122,6 +137,7 @@ class Verdict:
     result: Tri
     per_fact: list[tuple[Fact, Tri, float | None]]
     chain: list[Step] = field(default_factory=list)
+    unbound: list[Fact] = field(default_factory=list)
 
     def explain(self) -> str:
         verdict_label = {
@@ -144,6 +160,13 @@ class Verdict:
             )
         if not self.per_fact:
             lines.append("  (no applicable constraints)")
+        if self.unbound:
+            lines.append("")
+            lines.append(f"Matched but limit unresolved ({len(self.unbound)}):")
+            for f in self.unbound:
+                lines.append(
+                    f"  - {f.id} (missing context field for limit_expr)"
+                )
         return "\n".join(lines)
 
 
@@ -158,9 +181,16 @@ class Deriver:
     def recommend(self, ctx: dict, quantity: str) -> Derivation:
         """Collect applicable constraints on `quantity` and combine them."""
         matched, unmatched, undetermined = self._applicable_constraints(ctx, quantity)
-        bounds = [b for b in (self._bound_from(f) for f in matched) if b is not None]
+        bounds: list[Bound] = []
+        unbound: list[Fact] = []
+        for f in matched:
+            b = self._bound_from(f, ctx)
+            if b is None:
+                unbound.append(f)
+            else:
+                bounds.append(b)
         recommended = self._combine_bounds(bounds)
-        conflicts = self._detect_conflicts(quantity, matched)
+        conflicts = self._detect_conflicts(quantity, bounds)
         chain = [
             Step(
                 fact_id=b.fact.id,
@@ -181,16 +211,21 @@ class Deriver:
             recommended=recommended,
             chain=chain,
             conflicts=conflicts,
+            unbound=unbound,
         )
 
     def check(self, ctx: dict, quantity: str, value: Any) -> Verdict:
         """Evaluate `value` against every applicable constraint on `quantity`."""
         matched, _, undetermined = self._applicable_constraints(ctx, quantity)
         per_fact: list[tuple[Fact, Tri, float | None]] = []
+        unbound: list[Fact] = []
         overall = Tri.TRUE
         for f in matched:
-            b = self._bound_from(f)
+            b = self._bound_from(f, ctx)
             if b is None:
+                unbound.append(f)
+                if overall is Tri.TRUE:
+                    overall = Tri.UNKNOWN
                 continue
             tri, margin = self._evaluate_bound(b, value)
             per_fact.append((f, tri, margin))
@@ -200,23 +235,27 @@ class Deriver:
                 overall = Tri.UNKNOWN
         if not per_fact and undetermined:
             overall = Tri.UNKNOWN
-        chain = [
-            Step(
-                fact_id=f.id,
-                description=self._bound_from(f).describe(),
-                book=f.citation.book,
-                page=f.citation.page,
-                authority=f.citation.authority,
+        chain: list[Step] = []
+        for f, _, _ in per_fact:
+            b = self._bound_from(f, ctx)
+            if b is None:
+                continue
+            chain.append(
+                Step(
+                    fact_id=f.id,
+                    description=b.describe(),
+                    book=f.citation.book,
+                    page=f.citation.page,
+                    authority=f.citation.authority,
+                )
             )
-            for f in matched
-            if self._bound_from(f) is not None
-        ]
         return Verdict(
             target=quantity,
             value=value,
             result=overall,
             per_fact=per_fact,
             chain=chain,
+            unbound=unbound,
         )
 
     # -------------------------------------------------------------- internals
@@ -244,15 +283,43 @@ class Deriver:
         matched.sort(key=lambda f: -BASIS_RANK.get(f.basis, 0))
         return matched, unmatched, undetermined
 
-    def _bound_from(self, f: Fact) -> Bound | None:
+    def _bound_from(self, f: Fact, ctx: dict) -> Bound | None:
         op = f.payload.get("op")
         if op is None:
             return None
         if "limit" in f.payload:
             return Bound(op=op, value=f.payload["limit"], fact=f)
         if "limit_expr" in f.payload:
-            return Bound(op=op, value=f.payload["limit_expr"], fact=f)
+            value = self._evaluate_limit_expr(f.payload["limit_expr"], ctx)
+            if value is None:
+                return None
+            return Bound(op=op, value=value, fact=f)
         return None
+
+    def _evaluate_limit_expr(self, expr_str: str, ctx: dict) -> float | None:
+        """Evaluate a limit_expr against the context.
+
+        Context numbers are treated as dimensionless — units live in the
+        field name, not the schema. Returns None if any required field is
+        missing from the context.
+        """
+        try:
+            parsed = parse(expr_str)
+        except ExprError:
+            return None
+        env: dict[str, Value] = {}
+        for name in parsed.free_vars:
+            if name not in ctx or ctx[name] is None:
+                return None
+            raw = ctx[name]
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                return None
+            env[name] = Value(float(raw), DIMENSIONLESS)
+        try:
+            result = evaluate(parsed, env)
+            return float(result.v)
+        except ExprError:
+            return None
 
     def _evaluate_bound(
         self, b: Bound, value: Any
@@ -311,27 +378,23 @@ class Deriver:
         return None
 
     def _detect_conflicts(
-        self, quantity: str, facts: list[Fact]
+        self, quantity: str, bounds: list[Bound]
     ) -> list[Conflict]:
-        """Two facts conflict if they bound the same quantity with the same op
-        and basis but different limits."""
-        seen: dict[tuple[str, str], list[Fact]] = {}
-        for f in facts:
-            b = self._bound_from(f)
-            if b is None:
-                continue
-            key = (b.op, f.basis.value)
-            seen.setdefault(key, []).append(f)
+        """Two bounds conflict if same op and basis but different values."""
+        seen: dict[tuple[str, str], list[Bound]] = {}
+        for b in bounds:
+            key = (b.op, b.fact.basis.value)
+            seen.setdefault(key, []).append(b)
         conflicts: list[Conflict] = []
         for (op, basis), group in seen.items():
             if len(group) < 2:
                 continue
-            values = {repr(self._bound_from(f).value) for f in group}
+            values = {repr(b.value) for b in group}
             if len(values) > 1:
                 conflicts.append(
                     Conflict(
                         quantity=quantity,
-                        facts=group,
+                        facts=[b.fact for b in group],
                         reason=(
                             f"same op {op!r}, same basis {basis}, "
                             f"different limits: {sorted(values)}"

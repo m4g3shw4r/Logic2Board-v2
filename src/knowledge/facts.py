@@ -27,11 +27,11 @@ class FactKind(str, Enum):
 
 
 class Basis(str, Enum):
-    SPEC         = "spec"          # IPC-2152, JEDEC, IEEE
-    EMPIRICAL    = "empirical"     # measured on a real board
-    DERIVED      = "derived"       # from first principles
-    HEURISTIC    = "heuristic"     # rule of thumb
-    MANUFACTURER = "manufacturer"  # datasheet / app note
+    SPEC         = "spec"
+    EMPIRICAL    = "empirical"
+    DERIVED      = "derived"
+    HEURISTIC    = "heuristic"
+    MANUFACTURER = "manufacturer"
 
 
 class Domain(str, Enum):
@@ -78,16 +78,24 @@ class Fact(BaseModel):
                 raise ValueError(
                     "CONSTRAINT fact requires 'quantity' and 'op' in payload"
                 )
-            if "limit_expr" in v:
+            has_limit = "limit" in v
+            has_limit_expr = "limit_expr" in v
+            if has_limit and has_limit_expr:
+                raise ValueError(
+                    "CONSTRAINT fact cannot have both 'limit' and 'limit_expr'"
+                )
+            if not has_limit and not has_limit_expr:
+                raise ValueError(
+                    "CONSTRAINT fact requires exactly one of "
+                    "'limit' or 'limit_expr'"
+                )
+            if has_limit_expr:
                 try:
                     parse(v["limit_expr"])
                 except ExprError as e:
                     raise ValueError(
                         f"CONSTRAINT payload.limit_expr invalid: {e}"
                     )
-            if "limit" in v and "limit_expr" in v:
-                raise ValueError(
-                    "CONSTRAINT fact cannot have both 'limit' and 'limit_expr'"
-                )
 
         return v
+

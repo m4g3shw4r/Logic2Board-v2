@@ -91,3 +91,27 @@ def test_query_domain_filter():
         domain="power_integrity",
     )
     assert all("power_integrity" in {d.value for d in f.domain} for f in matched)
+
+def test_constraint_requires_limit_or_limit_expr():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Fact(
+            id="x", kind=FactKind.CONSTRAINT, basis=Basis.SPEC,
+            domain=[Domain.PI],
+            payload={"quantity": "w", "op": ">="},
+            citation={"book": "b", "page": 1},
+        )
+
+
+def test_constraint_rejects_both_limit_and_limit_expr():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Fact(
+            id="x", kind=FactKind.CONSTRAINT, basis=Basis.SPEC,
+            domain=[Domain.PI],
+            payload={
+                "quantity": "w", "op": ">=",
+                "limit": 5, "limit_expr": "f_sw_hz / 1000",
+            },
+            citation={"book": "b", "page": 1},
+        )

@@ -554,11 +554,25 @@
     op: ">"
     limit: 1e-9
     rationale: "cavity noise is only a problem for rise times 1 nsec or shorter"
-    reference: "a 1 nsec signal has 350 MHz bandwidth; needs a 10-inch board to excite the cavity"
   applicability:
     all_of:
       - {field: has_layer_transition, op: "==", value: true}
   citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 483, authority: 10}
+
+- id: plane.cavity.excitation_board_size
+  kind: reference_row
+  basis: derived
+  domain: [emc]
+  payload:
+    table: cavity_excitation
+    example_edge_rate_ns: 1
+    bandwidth_mhz: 350
+    required_board_dimension_in: 10
+    rationale: "board must be large enough that its cavity resonance falls within the signal's bandwidth"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "Bogatin's Practical Guide to Practical Guide to Prototype Breadboard and PCB Design", page: 483, authority: 10}
 
 # --- Batch 3: 20 more facts (target 60) ---
 
@@ -744,7 +758,7 @@
       - {field: power_dissipation_w, op: ">=", value: 1}
   citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 164, authority: 10}
 
-- id: pdn.plane_spacing.high_speed_preference
+- id: pdn.plane_spacing.max_for_decoupling
   kind: constraint
   basis: heuristic
   domain: [power_integrity, emc]
@@ -752,12 +766,27 @@
     quantity: power_ground_plane_spacing_mm
     op: "<="
     limit: 0.25
-    preferred: 0.13
-    rationale: "planes act as decoupling capacitor when spacing < 0.010 in (0.25 mm); 0.005 in (0.13 mm) preferred for high-speed"
+    rationale: "planes act as decoupling capacitor when spacing < 0.010 in (0.25 mm)"
   applicability:
     all_of:
       - {field: has_ground_plane, op: "==", value: true}
       - {field: layer_count, op: ">=", value: 4}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 91, authority: 5}
+
+- id: pdn.plane_spacing.high_speed_preferred
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    quantity: power_ground_plane_spacing_mm
+    op: "<="
+    limit: 0.13
+    rationale: "0.005 in preferred for high-speed applications"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+      - {field: layer_count, op: ">=", value: 4}
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
   citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 91, authority: 5}
 
 - id: pdn.parallel_cap_values_50mhz

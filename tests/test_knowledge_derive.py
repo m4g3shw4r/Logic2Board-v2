@@ -169,3 +169,50 @@ def test_explain_recommendation(deriver: Deriver):
     text = d.explain()
     assert "Recommended: 20" in text
     assert "Applicable constraints (1)" in text
+
+def test_check_limit_expr_evaluated(deriver: Deriver):
+    # xtalk.spacing.twice_line_width_under_5pct: limit_expr = 2 * signal_line_width_mil
+    v = deriver.check(
+        {
+            "net_kind": "digital",
+            "signal_line_width_mil": 5,
+        },
+        "signal_to_signal_spacing_mil",
+        8,  # 8 >= 2*5 = 10? No, 8 < 10 → FAIL
+    )
+    assert v.result is Tri.FALSE
+    _, tri, margin = v.per_fact[0]
+    assert margin == pytest.approx(-2)
+
+
+def test_check_limit_expr_pass(deriver: Deriver):
+    v = deriver.check(
+        {
+            "net_kind": "digital",
+            "signal_line_width_mil": 5,
+        },
+        "signal_to_signal_spacing_mil",
+        12,
+    )
+    assert v.result is Tri.TRUE
+
+
+def test_check_limit_expr_unbound_without_context(deriver: Deriver):
+    # No signal_line_width_mil in context → limit_expr cannot be evaluated
+    v = deriver.check(
+        {"net_kind": "digital"},
+        "signal_to_signal_spacing_mil",
+        8,
+    )
+    assert v.result is Tri.UNKNOWN
+    assert len(v.unbound) == 1
+    assert v.unbound[0].id == "xtalk.spacing.twice_line_width_under_5pct"
+
+
+def test_recommend_limit_expr_resolved(deriver: Deriver):
+    d = deriver.recommend(
+        {"net_kind": "digital", "signal_line_width_mil": 5},
+        "signal_to_signal_spacing_mil",
+    )
+    assert d.recommended == 10
+    assert not d.unbound
