@@ -10,11 +10,13 @@ from __future__ import annotations
 DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     # Topology
     "topology", "f_sw_hz", "is_isolated",
-
+    "signal_line_width_mil",
+    "signal_to_signal_spacing_mil",
+    "power_dissipation_w",
     "return_path_inductance_h",
     "di_dt_a_per_s",
     "num_simultaneous_switching_signals",
-
+    "decoupling_capacitance_f",
     # Rails
     "vin_v", "vout_v", "iout_a", "vout_ripple_v",
 

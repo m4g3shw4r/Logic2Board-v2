@@ -559,3 +559,307 @@
     all_of:
       - {field: has_layer_transition, op: "==", value: true}
   citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 483, authority: 10}
+
+# --- Batch 3: 20 more facts (target 60) ---
+
+- id: xtalk.spacing.twice_line_width_under_5pct
+  kind: constraint
+  basis: empirical
+  domain: [signal_integrity]
+  payload:
+    quantity: signal_to_signal_spacing_mil
+    op: ">="
+    limit_expr: "2 * signal_line_width_mil"
+    rationale: "keeping spacing at 2x line width ensures worst-case crosstalk < 5%"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [digital, high_speed]}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 486, authority: 10}
+
+- id: xtalk.next_design_goal_2pct
+  kind: constraint
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    quantity: next_crosstalk_percent
+    op: "<="
+    limit: 2
+    rationale: "if noise budget is 5% total, allow NEXT of 2% between adjacent nets; worst case is 2.1x NEXT"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [digital, high_speed]}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 486, authority: 10}
+
+- id: guard_trace.spacing_from_signal
+  kind: constraint
+  basis: heuristic
+  domain: [signal_integrity]
+  payload:
+    quantity: guard_trace_to_signal_spacing_trace_widths
+    op: "in"
+    limit: [1, 2, 3]
+    rationale: "guard trace should run 1-3 trace widths from the signal"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "PCB Design Guide - v1", page: 107, authority: 6}
+
+- id: guard_trace.stitching_via_density
+  kind: constraint
+  basis: heuristic
+  domain: [signal_integrity, grounding]
+  payload:
+    quantity: guard_trace_stitching_via_distance_mm
+    op: "<="
+    limit: 10
+    rationale: "connected to ground with stitching vias every lambda/20 or ~5-10 mm, whichever is smaller"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "PCB Design Guide - v1", page: 107, authority: 6}
+
+- id: guard_trace.noise_reduction_microstrip
+  kind: reference_row
+  basis: empirical
+  domain: [signal_integrity]
+  payload:
+    table: bogatin_guard_trace_microstrip
+    geometry: "5 mil line, 5 mil space (no guard)"
+    peak_noise_mv: 130
+    crosstalk_percent: 4
+    geometry_with_guard: "5 mil line, 15 mil space + guard trace"
+    peak_noise_with_guard_mv: 39
+    crosstalk_with_guard_percent: 1.2
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [digital, high_speed]}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 487, authority: 10}
+
+- id: guard_trace.microstrip_vs_stripline
+  kind: failure_mode
+  basis: empirical
+  domain: [signal_integrity]
+  payload:
+    name: "guard trace in microstrip provides minimal benefit"
+    symptom: "crosstalk reduction mostly from increased spacing, not the guard trace"
+    cause: "in microstrip, guard trace must be 3x line width away just to fit; the extra spacing does most of the work"
+    consequence: "guard trace adds complexity with negligible benefit"
+    mitigation: "prefer stripline for guard traces; if microstrip, widen spacing first"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 487, authority: 10}
+
+- id: guard_trace.open_ends_worse_than_none
+  kind: failure_mode
+  basis: empirical
+  domain: [signal_integrity]
+  payload:
+    name: "guard trace with open ends"
+    symptom: "noise on guard trace couples MORE noise to victim than no guard trace"
+    cause: "open-ended guard trace resonates; backward-moving noise reflects with coeff +1"
+    consequence: "victim noise increases rather than decreases"
+    mitigation: "short the guard trace at both ends; near-end reflections cancel"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 489, authority: 10}
+
+- id: guard_trace.shorted_ends_best
+  kind: procedure
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Short the guard trace at both ends (via to ground plane)"}
+      - {order: 2, action: "If stripline, no distributed shorting vias needed"}
+    rationale: "shorted ends eliminate near-end noise on guard trace; reflection cancels"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 489, authority: 10}
+
+- id: copper_pour.signal_layer_increases_xtalk
+  kind: failure_mode
+  basis: empirical
+  domain: [signal_integrity, emc]
+  payload:
+    name: "copper pour on signal layers increases crosstalk and emissions"
+    symptom: "resonant coupling appears at certain frequencies when ends are left floating"
+    cause: "floating copper islands act as resonant antennas"
+    consequence: "crosstalk dramatically increases at specific frequencies; sometimes worse than no pour"
+    mitigation: "avoid copper pour on signal layers; if added, tie to ground with dense stitching vias"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 463, authority: 10}
+
+- id: copper_pour.no_performance_benefit
+  kind: procedure
+  basis: derived
+  domain: [dfm]
+  payload:
+    steps:
+      - {order: 1, action: "Do not add copper pour to signal layers for performance reasons"}
+      - {order: 2, action: "If copper balance is needed for plating, request thieving pads from the fab"}
+    rationale: "no compelling performance advantage; risk of isolated islands and added crosstalk"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 465, authority: 10}
+
+- id: thermal_relief.use_only_when_thermal_isolation_needed
+  kind: procedure
+  basis: derived
+  domain: [thermal, dfm]
+  payload:
+    steps:
+      - {order: 1, action: "Use thermal relief only when thermal isolation between via and pad is required"}
+      - {order: 2, action: "Otherwise use solid connection to minimize footprint and resistance"}
+    rationale: "thermal relief adds ~0.25 mohm per via; only justified when solder heat sinking is a concern"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 175, authority: 10}
+
+- id: pdn.planar_capacitance.time_to_5pct_droop
+  kind: formula
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    expr: "decoupling_capacitance_f * 0.05 * vin_v * vin_v / power_dissipation_w"
+    variables:
+      decoupling_capacitance_f: {unit: "F"}
+      vin_v: {unit: "V", description: "supply voltage"}
+      power_dissipation_w: {unit: "W"}
+    qualitative: "dt = C * 0.05 * V^2 / P"
+  applicability: {}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 164, authority: 10}
+
+- id: pdn.discrete_caps_required_for_fast_edges
+  kind: constraint
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    quantity: decoupling_capacitance_f
+    op: ">="
+    limit: 1e-5
+    rationale: "1 nF of planar capacitance only holds 0.5 nsec at 1W/3.3V; need ~10 uF for 5 usec hold time"
+  applicability:
+    all_of:
+      - {field: power_dissipation_w, op: ">=", value: 1}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 164, authority: 10}
+
+- id: pdn.plane_spacing.high_speed_preference
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    quantity: power_ground_plane_spacing_mm
+    op: "<="
+    limit: 0.25
+    preferred: 0.13
+    rationale: "planes act as decoupling capacitor when spacing < 0.010 in (0.25 mm); 0.005 in (0.13 mm) preferred for high-speed"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+      - {field: layer_count, op: ">=", value: 4}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 91, authority: 5}
+
+- id: pdn.parallel_cap_values_50mhz
+  kind: reference_row
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    table: montrose_parallel_bypass
+    system_clock_mhz: 50
+    primary_value_uf: 0.1
+    secondary_value_uf: 0.001
+    higher_freq_primary_uf: 0.01
+    higher_freq_secondary_uf: 0.0001
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 97, authority: 5}
+
+- id: pdn.planes_plus_discrete_resonance
+  kind: failure_mode
+  basis: derived
+  domain: [power_integrity, emc]
+  payload:
+    name: "planar-discrete resonance"
+    symptom: "sharp resonance where planar self-resonance meets lumped discrete self-resonance"
+    cause: "plane capacitance and discrete caps share the same self-resonant frequency"
+    consequence: "no effective decoupling at that frequency; PCB acts as unintentional radiator"
+    mitigation: "stagger self-resonant frequencies; avoid aligning clock harmonics with resonance"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 91, authority: 5}
+
+- id: pdn.planar_capacitance_adequate_for_slow_edges
+  kind: constraint
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    quantity: edge_rate_s
+    op: ">"
+    limit: 1e-8
+    rationale: "for edge transitions slower than 10 nsec, discrete decoupling caps may not be required; bulk caps still needed"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 90, authority: 5}
+
+- id: pdn.planes_low_impedance_path
+  kind: procedure
+  basis: derived
+  domain: [power_integrity, emc]
+  payload:
+    steps:
+      - {order: 1, action: "Use power and ground planes to provide low-impedance path from source to component"}
+      - {order: 2, action: "Balance the PDN to avoid common-mode RF energy"}
+    rationale: "low impedance minimizes voltage drop and common-mode RF development"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 4}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 90, authority: 5}
+
+- id: localized_plane.under_oscillator
+  kind: procedure
+  basis: heuristic
+  domain: [emc]
+  payload:
+    steps:
+      - {order: 1, action: "Place localized plane under oscillator and clock circuits"}
+      - {order: 2, action: "Connect the plane with multiple vias to system reference, 360 degrees, ideally to chassis ground stitch"}
+    rationale: "captures common-mode RF currents; low-impedance path to ground"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 225, authority: 5}
+
+- id: guard_trace.via_stitching_lambda_over_20
+  kind: constraint
+  basis: heuristic
+  domain: [emc]
+  payload:
+    quantity: guard_trace_stitching_via_distance_mm
+    op: "<="
+    limit_expr: "300 / f_knee_hz / 20"
+    rationale: "via spacing <= lambda/20 of highest frequency of concern"
+  applicability:
+    all_of:
+      - {field: has_guard_trace, op: "==", value: true}
+  citation: {book: "PCB Design Guide - v1", page: 107, authority: 6}
+
+- id: emc.gap_size.mitigation_thresholds
+  kind: reference_row
+  basis: heuristic
+  domain: [emc]
+  payload:
+    table: gap_mitigation
+    rows:
+      - {relative_size: "gap < lambda/20", action: "no mitigation needed"}
+      - {relative_size: "lambda/20 <= gap < lambda/4", action: "mitigation required (stitching, rerouting)"}
+      - {relative_size: "gap >= lambda/4", action: "unacceptable for high-speed signals"}
+    example: "at 1 GHz in FR-4, lambda/20 = 15 mm"
+  applicability:
+    all_of:
+      - {field: has_return_plane_gap, op: "==", value: true}
+  citation: {book: "PCB Design Guide - v1", page: 92, authority: 6}
