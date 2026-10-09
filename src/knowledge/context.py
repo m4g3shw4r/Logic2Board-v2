@@ -11,6 +11,10 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     # Topology
     "topology", "f_sw_hz", "is_isolated",
 
+    "return_path_inductance_h",
+    "di_dt_a_per_s",
+    "num_simultaneous_switching_signals",
+
     # Rails
     "vin_v", "vout_v", "iout_a", "vout_ripple_v",
 
