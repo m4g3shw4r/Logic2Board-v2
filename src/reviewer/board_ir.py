@@ -62,6 +62,7 @@ class Board:
     epsilon_r: float = 4.4
     has_ground_plane: bool = False
     fab: str | None = None
+    defaults_used: list[str] = field(default_factory=list)
 
     def tracks_of_net(self, net_name: str) -> list[Track]:
         return [t for t in self.tracks if t.net_name == net_name]
