@@ -9,7 +9,7 @@ from src.knowledge.predicate import Tri
 
 
 SEED = Path("books/_facts_seed.yaml")
-SEED_MIN_COUNT = 60   # bump on each batch commit
+SEED_MIN_COUNT = 80   # bump on each batch commit
 
 def test_seed_loads():
     facts = load_facts(SEED)

@@ -3,62 +3,109 @@
 Every fact's applicability predicate and every expression variable
 must reference a field in this set. Unknown fields are a load-time
 error, not a runtime UNKNOWN.
+
+Grouped by what part of the design the field describes. Names are
+stable — renaming breaks every fact that references them.
 """
 from __future__ import annotations
 
 
 DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
-    # Topology
-    "topology", "f_sw_hz", "is_isolated",
+    # ---------------------------------------------------------------- topology
+    "topology",                       # LDO | buck | boost | buck_boost | flyback | ...
+    "f_sw_hz",                        # switching frequency
+    "is_isolated",                    # galvanic isolation required
+
+    # ------------------------------------------------------------------- rails
+    "vin_v",                          # input voltage
+    "vout_v",                         # output voltage
+    "iout_a",                         # output current
+    "vout_ripple_v",                  # output ripple budget
+
+    # --------------------------------------------------------------- net class
+    "net_kind",                       # power | ground | signal | clock | diff_pair |
+                                      # high_speed | analog | digital | feedback |
+                                      # control | clock | other
+    "net_voltage_v",                  # max voltage on the net
+    "net_current_a",                  # max current on the net
+    "edge_rate_s",                    # 10-90% rise time
+    "f_knee_hz",                      # 0.35 / edge_rate_s
+    "is_differential",                # true for diff pairs
+    "pair_member",                    # name of the paired net
+    "has_layer_transition",           # true if the net changes layers
+    "layer_transitions",              # count of layer changes
+    "reference_net",                  # return plane net name
+
+    # ------------------------------------------------------------------ geometry
+    "layer",                          # outer | inner
+    "copper_oz",                      # copper weight (oz/ft^2)
+    "width_mil",                      # trace width
+    "width_mm",                       # trace width (SI)
+    "trace_length_mm",                # routed length
+    "trace_thickness_mil",            # finished copper thickness
+    "via_count",                      # number of vias on the net
+    "via_drill_mil",                  # via drill diameter
+    "via_annular_ring_mil",           # copper annulus around drill
+
+    # ------------------------------------------------------------------ spacing
     "signal_line_width_mil",
     "signal_to_signal_spacing_mil",
-    "power_dissipation_w",
-    "return_path_inductance_h",
-    "di_dt_a_per_s",
-    "num_simultaneous_switching_signals",
-    "decoupling_capacitance_f",
-    # Rails
-    "vin_v", "vout_v", "iout_a", "vout_ripple_v",
+    "return_via_distance_mm",         # signal via to nearest return via
+    "guard_trace_spacing_mm",         # guard trace to signal
+    "guard_trace_stitching_via_distance_mm",
+    "has_guard_trace",
 
-    # Net-level
-    "net_kind", "net_voltage_v", "net_current_a",
-    "edge_rate_s", "f_knee_hz",
-    "is_differential", "pair_member",
-    "has_layer_transition", "layer_transitions",
-    "reference_net",
+    # ------------------------------------------------------------------ stackup
+    "epsilon_r",                      # dielectric constant
+    "dielectric_height_mm",           # dielectric thickness
+    "layer_count",                    # total copper layers
+    "power_ground_plane_spacing_mm",  # adjacent P/G plane separation
 
-    # Geometry
-    "layer", "copper_oz",
-    "width_mil", "width_mm", "trace_length_mm",
-    "via_count",
-
-    # Stackup
-    "epsilon_r", "dielectric_height_mm", "layer_count",
-
-    # Grounding
-    "has_ground_plane", "has_return_plane_gap",
-    "return_via_distance_mm",
-
-    # Purpose
-    "purpose",
-
-    # Thermal
-    "ambient_c", "temp_rise_c",
-
-    # Fab
-    "fab",
-
-    # Package
-    "package_family", "pin_count", "pitch_mm",
-
-    # Constraints
-    "max_cost_per_unit", "max_size_mm",
-
-    # Propagation / resonance
-    "propagation_velocity_m_s", "f_res_hz", "wavelength_m",
-
-    "switching_loop_area_mm2",
+    # ---------------------------------------------------------------- grounding
+    "has_ground_plane",
+    "has_return_plane_gap",
     "return_plane_gap_length_m",
+
+    # ------------------------------------------------------------------- power
+    "power_dissipation_w",            # average power dissipation
+    "decoupling_capacitance_f",       # available decoupling cap
+    "switching_loop_area_mm2",        # power switching loop area
+    "return_path_inductance_h",       # inductance of shared return
+    "di_dt_a_per_s",                  # rate of current change
+    "num_simultaneous_switching_signals",
+
+    # ------------------------------------------------------------------- thermal
+    "ambient_c",                      # ambient temperature
+    "temp_rise_c",                    # allowed temperature rise
+    "thermal_relief_tab_width_mil",   # thermal relief drawbridge width
+
+    # ------------------------------------------------------------------- package
+    "package_family",                 # sot223 | qfn | bga | through_hole | ...
+    "pin_count",
+    "pitch_mm",                       # lead pitch
+    "capacitor_package_class",        # mlcc_smt | leaded
+    "decoupling_cap_distance_to_ic_mm",
+
+    # ------------------------------------------------------------------- purpose
+    "purpose",                        # decoupling | bypassing | thermal_relief |
+                                      # filtering | power | signal | ...
+
+    # -------------------------------------------------------------------- design
+    "has_layer_transition_required",  # (kept for clarity if reused)
+    "signal_line_length_mm",          # coupled region length for crosstalk
+
+    # -------------------------------------------------------------------- fab
+    "fab",                            # jlcpcb | pcbway | oshpark | aisler | ...
+
+    # -------------------------------------------------------------------- limits
+    "max_cost_per_unit",
+    "max_size_mm",
+
+    # -------------------------------------------- derived / physical constants
+    "propagation_velocity_m_s",       # signal velocity in the dielectric
+    "f_res_hz",                       # plane cavity resonant frequency
+    "wavelength_m",                   # at f_knee
+    "f_knee_hz_derived",              # (if precomputed)
 })
 
 

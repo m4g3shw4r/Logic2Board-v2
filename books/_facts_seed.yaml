@@ -863,3 +863,283 @@
     all_of:
       - {field: has_return_plane_gap, op: "==", value: true}
   citation: {book: "PCB Design Guide - v1", page: 92, authority: 6}
+
+# --- Batch 4: facts 62-81 (target 80) ---
+
+- id: imp.microstrip.validity_range
+  kind: constraint
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    quantity: microstrip_w_over_h
+    op: "in"
+    limit: [0.1, 3.0]
+    rationale: "empirical fit valid for 0.1 < w/h < 3, eps_r < 15"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "Fast Circuit Boards Energy Management (Morrison)", page: 8, authority: 5}
+
+- id: imp.stripline.validity_range
+  kind: constraint
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    quantity: stripline_w_over_h
+    op: "in"
+    limit: [0.1, 2.0]
+    rationale: "empirical fit valid for 0.1 < w/h < 2, t/h < 0.25, eps_r < 15"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "Fast Circuit Boards Energy Management (Morrison)", page: 8, authority: 5}
+
+- id: imp.single_stripline.trace_thickness_constraint
+  kind: constraint
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    quantity: stripline_t_over_h
+    op: "<"
+    limit: 0.25
+    rationale: "stripline impedance formula valid only when t/h < 0.25"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 116, authority: 5}
+
+- id: imp.stripline.manufacturing_tolerance
+  kind: reference_row
+  basis: empirical
+  domain: [signal_integrity, dfm]
+  payload:
+    table: impedance_tolerance
+    nominal_impedance_ohm: 50
+    typical_variation_percent: 5
+    rationale: "actual impedance may vary from calculated by +/- 5% due to manufacturing"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 116, authority: 5}
+
+- id: imp.centered_stripline.two_path_split
+  kind: procedure
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "For centered stripline, energy splits into two paths (one to each reference plane)"}
+      - {order: 2, action: "A 50-ohm centered stripline has ~100 ohm per path to each plane"}
+    rationale: "centered stripline is electrically two parallel transmission lines"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "Fast Circuit Boards Energy Management (Morrison)", page: 8, authority: 5}
+
+- id: thermal.trace.temp_rise_target
+  kind: reference_row
+  basis: heuristic
+  domain: [thermal]
+  payload:
+    table: trace_temp_rise_budget
+    conservative_c: 10
+    reasonable_c: 40
+    extreme_c: 60
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: power}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 128, authority: 10}
+
+- id: thermal.trace.power_dissipation_formula
+  kind: formula
+  basis: derived
+  domain: [thermal]
+  payload:
+    expr: "net_current_a * net_current_a * copper_oz * trace_length_mm / (width_mil * 1.4)"
+    variables:
+      net_current_a: {unit: "A"}
+      copper_oz: {unit: "oz"}
+      trace_length_mm: {unit: "mm"}
+      width_mil: {unit: "mil"}
+    qualitative: "P = I^2 * R where R = sheet_R * (L/W)"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: power}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 128, authority: 10}
+
+- id: thermal_relief.tab_dimensions
+  kind: reference_row
+  basis: heuristic
+  domain: [thermal, dfm]
+  payload:
+    table: thermal_relief_tab
+    typical_width_mil: 10
+    typical_length_mil: 10
+    minimum_width_mil: 6
+    minimum_length_mil: 6
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: thermal_relief}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 174, authority: 10}
+
+- id: thermal_relief.added_resistance
+  kind: reference_row
+  basis: derived
+  domain: [thermal, power_integrity]
+  payload:
+    table: thermal_relief_resistance
+    tabs_in_parallel: 4
+    resistance_per_tab_mohm: 0.5
+    net_resistance_single_layer_mohm: 0.125
+    total_two_layers_mohm: 0.25
+    note: "negligible compared to via resistance; safe"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: thermal_relief}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 175, authority: 10}
+
+- id: thermal_relief.use_only_when_soldering_concern
+  kind: procedure
+  basis: derived
+  domain: [dfm, thermal]
+  payload:
+    steps:
+      - {order: 1, action: "Use thermal relief only when solder thermal isolation is needed"}
+      - {order: 2, action: "Otherwise use a solid connection to minimize footprint"}
+    rationale: "unjustified thermal relief adds resistance for no benefit"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: thermal_relief}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 175, authority: 10}
+
+- id: via.drill.default_low_cost
+  kind: reference_row
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    table: via_geometry_defaults
+    drill_mil: 13
+    finished_hole_mil: 10.2
+    plating_mil: 1.4
+    capture_pad_mil: 25
+    annulus_mil: 6
+    clearance_annulus_mil: 6
+    min_via_to_via_pitch_mil: 31
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 44, authority: 10}
+
+- id: via.annular_ring.minimum
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: via_annular_ring_mil
+    op: ">="
+    limit: 6
+    rationale: "6 mil annulus is the lowest-cost minimum at most fab shops"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: via.drill.minimum_low_cost
+  kind: constraint
+  basis: manufacturer
+  domain: [dfm]
+  payload:
+    quantity: via_drill_mil
+    op: ">="
+    limit: 12
+    rationale: "most low-cost fab shops can drill 0.3 mm (11.8 mil); use 13 mil as safe default"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: via.finished_hole_size.derivation
+  kind: formula
+  basis: derived
+  domain: [dfm]
+  payload:
+    expr: "via_drill_mil - 2 * 1.3"
+    variables:
+      via_drill_mil: {unit: "mil"}
+    qualitative: "FHS = drill - 2 * plating_thickness"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: via.capture_pad.annulus_formula
+  kind: formula
+  basis: derived
+  domain: [dfm]
+  payload:
+    expr: "via_drill_mil + 2 * via_annular_ring_mil"
+    variables:
+      via_drill_mil: {unit: "mil"}
+      via_annular_ring_mil: {unit: "mil"}
+    qualitative: "capture_pad_diameter = drill + 2 * annulus"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: via.non_functional_capture_pads.remove
+  kind: procedure
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    steps:
+      - {order: 1, action: "Remove capture pads on layers where the via makes no connection"}
+    rationale: "reduces copper, improves drill registration tolerance margin"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 44, authority: 10}
+
+- id: via.finished_hole.through_hole_lead
+  kind: constraint
+  basis: derived
+  domain: [dfm]
+  payload:
+    quantity: finished_hole_size_vs_lead_diameter_margin_mil
+    op: ">="
+    limit: 4
+    rationale: "through-hole component lead fit depends on finished hole size, not drill size; a 2.6 mil difference can mean the difference between fit and no fit"
+  applicability:
+    all_of:
+      - {field: package_family, op: "==", value: through_hole}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: via.redundancy.multiple_for_current
+  kind: procedure
+  basis: heuristic
+  domain: [dfm, power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Always provide multiple vias for current sharing"}
+      - {order: 2, action: "A single via is a single point of failure"}
+    rationale: "redundancy improves reliability and current capacity"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: power}
+  citation: {book: "PCB Design Guide - v1", page: 98, authority: 6}
+
+- id: via.standard_sizes.high_speed
+  kind: constraint
+  basis: heuristic
+  domain: [dfm, signal_integrity]
+  payload:
+    quantity: via_finished_hole_mm
+    op: "in"
+    limit: [0.2, 0.3]
+    rationale: "standard finished hole diameters for high-speed designs"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "PCB Design Guide - v1", page: 98, authority: 6}
+
+- id: via.stitching.thermal_role
+  kind: procedure
+  basis: heuristic
+  domain: [thermal, grounding]
+  payload:
+    steps:
+      - {order: 1, action: "Place stitching vias under power components and heatsinks for thermal spreading"}
+      - {order: 2, action: "Use arrays of vias as heat pipes for power electronics"}
+    rationale: "via arrays act as thermal conductors between layers"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: power}
+  citation: {book: "PCB Design Guide - v1", page: 98, authority: 6}
