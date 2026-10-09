@@ -9,12 +9,13 @@ from src.knowledge.predicate import Tri
 
 
 SEED = Path("books/_facts_seed.yaml")
-
+SEED_MIN_COUNT = 40   # bump on each batch commit
 
 def test_seed_loads():
     facts = load_facts(SEED)
-    assert len(facts) >= 20
-
+    assert len(facts) >= SEED_MIN_COUNT, (
+        f"seed has {len(facts)} facts, expected >= {SEED_MIN_COUNT}"
+    )
 
 def test_seed_facts_have_citations():
     for f in load_facts(SEED):

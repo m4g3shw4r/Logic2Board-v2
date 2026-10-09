@@ -1,0 +1,561 @@
+# Power integrity + thermal seed facts.
+# Growing target: 100 facts before step 2 exit.
+
+- id: ipc2152.trace.6mil.1oz.outer.40c
+  kind: reference_row
+  basis: spec
+  domain: [thermal, power_integrity]
+  payload:
+    table: IPC-2152
+    copper_oz: 1.0
+    layer: outer
+    width_mil: 6
+    temp_rise_c: 40
+    max_current_a: 1.0
+  applicability:
+    all_of:
+      - {field: layer, op: "==", value: outer}
+      - {field: copper_oz, op: "==", value: 1.0}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 131, authority: 10}
+  qualified_by: [bogatin.empirical.6mil.1oz.outer]
+  notes: "Bogatin calls this 'very conservative.' Empirical: 2A cold, 3A hot, 4A fused."
+
+- id: bogatin.empirical.6mil.1oz.outer
+  kind: reference_row
+  basis: empirical
+  domain: [thermal]
+  payload:
+    table: bogatin_test_board
+    copper_oz: 1.0
+    layer: outer
+    width_mil: 6
+    current_cold_a: 2.0
+    current_warm_a: 3.0
+    current_fuse_a: 4.0
+  applicability:
+    all_of:
+      - {field: width_mil, op: "<=", value: 6}
+      - {field: copper_oz, op: ">=", value: 1.0}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 132, authority: 10}
+
+- id: ipc2152.trace.20mil.1oz.outer.40c
+  kind: reference_row
+  basis: spec
+  domain: [thermal, power_integrity]
+  payload:
+    table: IPC-2152
+    copper_oz: 1.0
+    layer: outer
+    width_mil: 20
+    temp_rise_c: 40
+    max_current_a: 3.0
+  applicability:
+    all_of:
+      - {field: layer, op: "==", value: outer}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 132, authority: 10}
+
+- id: ipc.spec_selection.ipc2152_over_ipc2221
+  kind: procedure
+  basis: spec
+  domain: [thermal]
+  payload:
+    steps:
+      - {order: 1, action: "Use IPC-2152 (2010), not IPC-2221 (1960s) for trace ampacity"}
+      - {order: 2, action: "Treat result as a rough guideline, not a rigid rule"}
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 129, authority: 10}
+
+- id: buck.switching_loop_area.max_25mm2_at_1mhz
+  kind: constraint
+  basis: heuristic
+  domain: [emc, power_integrity]
+  payload:
+    quantity: switching_loop_area_mm2
+    op: "<"
+    limit: 25
+    rationale: "good EMI at 1 MHz switching frequency"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+      - {field: f_sw_hz, op: "<=", value: 1000000}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+- id: buck.input_cap_placement.closest_to_ic
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    quantity: input_cap_distance_to_ic_mm
+    op: "<="
+    limit: 5
+    rationale: "reduce loop area; smallest loop = lowest EMI"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+- id: buck.output_cap_placement.closest_to_ic
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    quantity: output_cap_distance_to_ic_mm
+    op: "<="
+    limit: 5
+    rationale: "reduce loop area"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+- id: buck.inductor_placement.smallest_loop
+  kind: procedure
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    steps:
+      - {order: 1, action: "Position inductor to create smallest loop with switch node and output cap"}
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+- id: buck.feedback.away_from_switch_node
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: feedback_to_switch_node_min_mm
+    op: ">="
+    limit: 5
+    rationale: "feedback trace must not run parallel to or under noisy switching node"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+      - {field: net_kind, op: "==", value: feedback}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+- id: decoupling.value_range_small_ceramic
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: decoupling_cap_uf
+    op: "in"
+    limit: [0.01, 0.1]
+    connection: "via-in-pad or short traces directly to planes"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "PCB Design Guide - v1", page: 81, authority: 6}
+
+- id: decoupling.multi_cap_per_rail
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: caps_per_rail
+    op: ">="
+    limit: 3
+    rationale: "one small + one mid + one large per IC or rail"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "PCB Design Guide - v1", page: 81, authority: 6}
+
+- id: decoupling.proximity_ceiling_5mm
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: decoupling_cap_distance_to_ic_mm
+    op: "<="
+    limit: 5
+    rationale: "keep cap as close as practical to IC power pins"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 326, authority: 10}
+
+- id: decoupling.bypassing_vs_decoupling
+  kind: procedure
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Bypassing = energy transfer at same potential"}
+      - {order: 2, action: "Decoupling = between planes of different potential"}
+      - {order: 3, action: "In both cases, the metric that matters is impedance magnitude, not capacitance value"}
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 100, authority: 5}
+
+- id: return_path.stitching_via_proximity
+  kind: constraint
+  basis: heuristic
+  domain: [grounding, signal_integrity]
+  payload:
+    quantity: signal_to_stitching_via_distance_mm
+    op: "<="
+    limit: 0.5
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+      - {field: net_kind, op: "in", value: [high_speed, diff_pair]}
+  citation: {book: "PCB Design Guide - v1", page: 99, authority: 6}
+
+- id: return_path.loop_radiation_scaling
+  kind: failure_mode
+  basis: derived
+  domain: [emc]
+  payload:
+    name: "loop radiation scaling"
+    symptom: "radiated emission grows with loop area and frequency squared"
+    cause: "current loop acts as a small loop antenna"
+    consequence: "P_rad ~ A_loop * f^2"
+    mitigation: "minimize loop area; minimize f_knee; shorten return path"
+  applicability: {}
+  citation: {book: "PCB Design Guide - v1", page: 101, authority: 6}
+
+- id: return_path.gap_length_lambda_half
+  kind: constraint
+  basis: derived
+  domain: [emc]
+  payload:
+    quantity: return_plane_gap_length_m
+    op: "<"
+    limit_expr: "wavelength_m / 2"
+    rationale: "gap approaching λ/2 creates strong resonances"
+  applicability:
+    all_of:
+      - {field: has_return_plane_gap, op: "==", value: true}
+  citation: {book: "PCB Design Guide - v1", page: 101, authority: 6}
+
+- id: return_path.gap_is_discontinuity
+  kind: failure_mode
+  basis: derived
+  domain: [signal_integrity, emc, grounding]
+  payload:
+    name: "return plane gap"
+    symptom: "radiated emission, impedance discontinuity, ground bounce"
+    cause: "signal routed over gap in reference plane; return current detours"
+    consequence: "large loop area, higher inductance"
+    mitigation: "avoid gaps; add stitching vias; keep return plane continuous"
+  applicability:
+    all_of:
+      - {field: has_return_plane_gap, op: "==", value: true}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 291, authority: 10}
+
+- id: return_path.return_via_adjacent
+  kind: procedure
+  basis: heuristic
+  domain: [signal_integrity, grounding]
+  payload:
+    steps:
+      - {order: 1, action: "Add a return via adjacent to every signal via that transitions reference planes"}
+    rationale: "reduce voltage drop / ground bounce in return path"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 278, authority: 10}
+
+- id: plane_cavity.resonance_m10
+  kind: formula
+  basis: derived
+  domain: [emc, power_integrity]
+  payload:
+    expr: "propagation_velocity_m_s / (2 * max_size_mm)"
+    variables:
+      propagation_velocity_m_s: {unit: "m/s"}
+      max_size_mm: {unit: mm}
+    qualitative: "f_res(m=1,n=0) = c / (2 * a * sqrt(eps_r))"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 278, authority: 10}
+
+- id: buck.grounding.separate_analog_power
+  kind: procedure
+  basis: heuristic
+  domain: [grounding, power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Separate analog ground (feedback, control) from power ground (high current)"}
+      - {order: 2, action: "Connect analog and power grounds at a single star point"}
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "PCB Design Guide - v1", page: 56, authority: 6}
+
+# --- Batch 2: 20 more facts (target 40) ---
+
+- id: pdn.loop_inductance.three_sources
+  kind: procedure
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Reduce loop inductance inside the IC package"}
+      - {order: 2, action: "Reduce loop inductance from IC pads to decoupling capacitor"}
+      - {order: 3, action: "Reduce ESL of the capacitor itself (use SMT MLCC)"}
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 307, authority: 10}
+
+- id: pdn.power_trace.width_20mil
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, dfm]
+  payload:
+    quantity: power_trace_width_mil
+    op: ">="
+    limit: 20
+    rationale: "20 mil handles 3A at 40C rise; wider power path also reduces loop inductance"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: power}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 324, authority: 10}
+
+- id: pdn.decoupling.smt_not_leaded
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: capacitor_package_class
+    op: "in"
+    limit: [mlcc_smt]
+    rationale: "leaded caps have much more loop inductance in their leads"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 324, authority: 10}
+- id: pdn.decoupling.reduce_loop_inductance_methods
+  kind: procedure
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Assign power and ground planes close to the surface to keep vias short"}
+      - {order: 2, action: "Use small body-size capacitors"}
+      - {order: 3, action: "Use very short connections between cap pads and vias to the underlying planes"}
+      - {order: 4, action: "Use multiple capacitors in parallel"}
+  applicability: {}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 211, authority: 10}
+
+- id: pdn.decoupling.self_resonant_behavior
+  kind: failure_mode
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    name: "capacitor self-resonance"
+    symptom: "cap impedance rises above self-resonant frequency despite capacitance"
+    cause: "above SRF, impedance is dominated by ESL, not capacitance"
+    consequence: "increasing capacitance no longer decreases impedance at high frequency"
+    mitigation: "decrease loop inductance of the mounting, not increase capacitance"
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 210, authority: 10}
+
+- id: pdn.decoupling.diminishing_returns
+  kind: procedure
+  basis: derived
+  domain: [power_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Size decoupling capacitance to source the switching current"}
+      - {order: 2, action: "Beyond that size, more capacitance has no impact on transient noise; reduce loop inductance instead"}
+  applicability:
+    all_of:
+      - {field: purpose, op: "==", value: decoupling}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 307, authority: 10}
+
+- id: stackup.planes.adjacent_low_dielectric
+  kind: procedure
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    steps:
+      - {order: 1, action: "Place power and ground planes on adjacent layers with thinnest possible dielectric"}
+    rationale: "creates internal decoupling capacitor and minimizes PDN loop inductance"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 4}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 253, authority: 5}
+
+- id: stackup.additional_planes.ground
+  kind: constraint
+  basis: heuristic
+  domain: [emc, grounding]
+  payload:
+    quantity: additional_plane_net_class
+    op: "=="
+    limit: ground
+    rationale: "common practice: one power plane and multiple ground planes"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 6}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 253, authority: 5}
+
+- id: stackup.ground_planes.stitching
+  kind: constraint
+  basis: heuristic
+  domain: [grounding, emc]
+  payload:
+    quantity: ground_plane_stitching_via_density_vias_per_cm2
+    op: ">="
+    limit: 1
+    rationale: "as many vias as possible; low-impedance return path; prevents RF buildup"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 4}
+      - {field: has_ground_plane, op: "==", value: true}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 253, authority: 5}
+
+- id: stackup.layer2.ground_not_power
+  kind: procedure
+  basis: empirical
+  domain: [emc, grounding]
+  payload:
+    steps:
+      - {order: 1, action: "In multilayer stackup, assign ground plane to Layer 2 (first plane layer)"}
+    rationale: "reduces parasitic capacitive coupling to enclosure; enhanced RF suppression"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 4}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 42, authority: 5}
+
+- id: dfm.soldermask.no_ground_stitch
+  kind: constraint
+  basis: heuristic
+  domain: [dfm, grounding]
+  payload:
+    quantity: soldermask_on_ground_stitch
+    op: "=="
+    limit: false
+    rationale: "soldermask prevents RF bonding between critical ground connections and mounting hardware"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 253, authority: 5}
+
+- id: dfm.unconnected_vias.remove_before_fab
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: unconnected_via_count
+    op: "=="
+    limit: 0
+    rationale: "unconnected vias must be removed from artwork before production"
+    exception: "intentional ground vias for layer-jumping RF return current"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 253, authority: 5}
+
+- id: gnd.ground_bounce.formula
+  kind: formula
+  basis: derived
+  domain: [grounding, signal_integrity]
+  payload:
+    expr: "return_path_inductance_h * di_dt_a_per_s"
+    variables:
+      return_path_inductance_h: {unit: "H", description: "total inductance of shared return path"}
+      di_dt_a_per_s: {unit: "A/s", description: "rate of change of loop current"}
+    qualitative: "V_gb = L_total * dI/dt"
+  applicability: {}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 197, authority: 10}
+
+- id: gnd.return_path.impedance_speed_threshold
+  kind: constraint
+  basis: derived
+  domain: [grounding, signal_integrity]
+  payload:
+    quantity: edge_rate_s
+    op: "<"
+    limit: 5e-10
+    rationale: "return path impedance is significant only for rise times < 0.5 nsec"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 282, authority: 10}
+
+- id: gnd.return_path.max_impedance_parallel_signals
+  kind: formula
+  basis: derived
+  domain: [grounding, signal_integrity]
+  payload:
+    expr: "2.5 / num_simultaneous_switching_signals"
+    variables:
+      num_simultaneous_switching_signals: {unit: "count"}
+    qualitative: "Z_max_return_path = 2.5 Ohms / n"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 282, authority: 10}
+
+- id: gnd.return_path.minimize_inductance
+  kind: procedure
+  basis: derived
+  domain: [grounding, signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Make return path as short and wide as possible (use planes)"}
+      - {order: 2, action: "Bring signal path and return path as close together as possible"}
+      - {order: 3, action: "Slow down edges if possible"}
+      - {order: 4, action: "Limit the number of signals sharing a return path"}
+  applicability: {}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 198, authority: 10}
+
+- id: xtalk.shared_return.ground_bounce_amplitude
+  kind: constraint
+  basis: empirical
+  domain: [signal_integrity, grounding]
+  payload:
+    quantity: shared_return_crosstalk_percent
+    op: "<"
+    limit: 10
+    examples:
+      - {freq_hz: 1000000, crosstalk_percent: 4}
+      - {freq_hz: 2000000, crosstalk_percent: 10}
+    rationale: "shared return path with overlapping currents produces ground bounce crosstalk"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [digital, high_speed]}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 249, authority: 10}
+
+- id: bw.rise_time.rule_of_thumb
+  kind: formula
+  basis: empirical
+  domain: [signal_integrity]
+  payload:
+    expr: "0.35 / edge_rate_s"
+    variables:
+      edge_rate_s: {unit: "s", description: "10-90% rise time"}
+    qualitative: "BW[GHz] = 0.35 / RT[nsec]"
+  applicability: {}
+  citation: {book: "Signal and Power Integrity - Simplified (Bogatin)", page: 91, authority: 10}
+
+- id: plane.cavity.resonance_fr4_simplified
+  kind: formula
+  basis: derived
+  domain: [emc, power_integrity]
+  payload:
+    expr: "3 / (max_size_mm / 25.4)"
+    variables:
+      max_size_mm: {unit: "mm", description: "longest side of the plane cavity"}
+    qualitative: "f_res[GHz] ~= 3 / Len[inches] for FR4 between the planes"
+  applicability:
+    all_of:
+      - {field: has_ground_plane, op: "==", value: true}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 483, authority: 10}
+
+- id: plane.cavity.resonance_fast_edges_only
+  kind: constraint
+  basis: empirical
+  domain: [emc, signal_integrity]
+  payload:
+    quantity: edge_rate_s
+    op: ">"
+    limit: 1e-9
+    rationale: "cavity noise is only a problem for rise times 1 nsec or shorter"
+    reference: "a 1 nsec signal has 350 MHz bandwidth; needs a 10-inch board to excite the cavity"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 483, authority: 10}
