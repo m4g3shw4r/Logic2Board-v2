@@ -1143,3 +1143,267 @@
     all_of:
       - {field: net_kind, op: "==", value: power}
   citation: {book: "PCB Design Guide - v1", page: 98, authority: 6}
+
+# --- Batch 5: facts 82-100 (final, target 100) ---
+
+- id: corner.right_angle.radiation_minimal
+  kind: failure_mode
+  basis: empirical
+  domain: [emc, signal_integrity]
+  payload:
+    name: "right-angle corner radiation"
+    symptom: "radiated emission at corners"
+    cause: "corner discontinuity at microstrip"
+    consequence: "3-5 dB max radiated emission, usually below measurement floor"
+    mitigation: "avoid right-angle corners primarily for manufacturing (etch-back) reasons, not EMC"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 235, authority: 5}
+
+- id: corner.right_angle.etch_back
+  kind: failure_mode
+  basis: derived
+  domain: [dfm]
+  payload:
+    name: "right-angle corner etch-back"
+    symptom: "narrower trace width at corner after etching"
+    cause: "chemical etchant attacks corners first during etching cycle"
+    consequence: "reduced current capacity at the corner, possible self-destruct under max load"
+    mitigation: "use 45-degree chamfered corners"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 279, authority: 5}
+
+- id: corner.prefer_45_degree
+  kind: procedure
+  basis: heuristic
+  domain: [dfm, signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Route all traces using 45-degree or smoother corners"}
+      - {order: 2, action: "Avoid 90-degree corners unless routing density makes it unavoidable"}
+    rationale: "45-degree corners avoid etch-back manufacturing issue and reduce impedance discontinuity"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 279, authority: 5}
+
+- id: edge_rate.is_source_of_emissions
+  kind: procedure
+  basis: derived
+  domain: [emc]
+  payload:
+    steps:
+      - {order: 1, action: "Identify the edge rate (rise/fall time) of every digital signal"}
+      - {order: 2, action: "Use the minimum edge rate published in the datasheet, not the maximum, if available"}
+      - {order: 3, action: "Select the slowest logic family that satisfies timing budget"}
+    rationale: "edge rate transition, not clock frequency, is the greatest contributor to RF spectral energy"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [digital, clock, high_speed]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 74, authority: 5}
+
+- id: clock_trace.minimize_via_count
+  kind: constraint
+  basis: heuristic
+  domain: [signal_integrity, emc]
+  payload:
+    quantity: via_count
+    op: "<="
+    limit: 2
+    rationale: "each via adds 1-3 nH inductance; minimize for clock and periodic signals"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [clock]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 128, authority: 5}
+
+- id: clock_trace.via_inductance
+  kind: reference_row
+  basis: heuristic
+  domain: [signal_integrity]
+  payload:
+    table: via_inductance
+    min_nh: 1
+    max_nh: 3
+    note: "typical per-via inductance; adds to trace inductance and slows edge rate"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [clock, high_speed]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 128, authority: 5}
+
+- id: clock_trace.layer_transition_at_pin_escape
+  kind: procedure
+  basis: heuristic
+  domain: [signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "If a clock trace must change layers, do so at a component lead (pin escape)"}
+      - {order: 2, action: "Avoid layer changes mid-route for periodic signals"}
+    rationale: "minimizes additional inductance and reflections"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 128, authority: 5}
+
+- id: oscillator.guard_ring_required
+  kind: procedure
+  basis: heuristic
+  domain: [emc, signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Place continuous ground guard ring around crystal oscillator"}
+      - {order: 2, action: "Connect guard ring to ground plane with vias around the device"}
+      - {order: 3, action: "Leave only a signal trace exit slot in the guard ring"}
+    rationale: "isolates oscillator from noise; contains RF currents"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "PCB Design Guide - v1", page: 55, authority: 6}
+
+- id: oscillator.crystal_to_ic_max_distance
+  kind: constraint
+  basis: heuristic
+  domain: [signal_integrity]
+  payload:
+    quantity: crystal_to_ic_distance_mm
+    op: "<="
+    limit: 5
+    rationale: "keep crystal-to-IC connections as short as possible"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "PCB Design Guide - v1", page: 55, authority: 6}
+
+- id: oscillator.load_cap_proximity
+  kind: constraint
+  basis: heuristic
+  domain: [signal_integrity]
+  payload:
+    quantity: load_cap_to_crystal_distance_mm
+    op: "<="
+    limit: 5
+    rationale: "crystal load capacitors should be within 5 mm of the crystal pads"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "PCB Design Guide - v1", page: 55, authority: 6}
+
+- id: oscillator.no_routing_under
+  kind: constraint
+  basis: heuristic
+  domain: [emc, signal_integrity]
+  payload:
+    quantity: has_routing_under_oscillator
+    op: "=="
+    limit: false
+    rationale: "do not route any traces under the oscillator or near its output pin"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 128, authority: 5}
+
+- id: oscillator.ground_pin_insufficient
+  kind: failure_mode
+  basis: derived
+  domain: [emc]
+  payload:
+    name: "oscillator ground pin cannot sink RF currents"
+    symptom: "common-mode RF currents radiate from metal-can oscillator"
+    cause: "ground pin is designed as 0V reference, not low-impedance RF sink"
+    consequence: "RF energy couples to adjacent components or cables"
+    mitigation: "use localized plane under oscillator; bond metal case to ground with multiple vias"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "==", value: clock}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 224, authority: 5}
+
+- id: soldermask.thickness_range
+  kind: reference_row
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    table: soldermask_thickness
+    min_mil: 0.5
+    max_mil: 1.2
+    min_um: 12
+    max_um: 30
+    typical_type: "LPI (Liquid Photoimageable)"
+  applicability: {}
+  citation: {book: "PCB Design Guide - v1", page: 15, authority: 6}
+
+- id: soldermask.clearance_between_features
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: soldermask_clearance_mil
+    op: ">="
+    limit: 3
+    rationale: "3-4 mil (75-100 um) minimum clearance between solder mask openings to prevent mask slivers"
+  applicability: {}
+  citation: {book: "PCB Design Guide - v1", page: 16, authority: 6}
+
+- id: soldermask_opening.alignment_with_pads
+  kind: procedure
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    steps:
+      - {order: 1, action: "Align solder mask opening with pad"}
+      - {order: 2, action: "Too small an opening causes soldering problems; too large risks shorts"}
+    rationale: "SMO geometry directly affects assembly yield"
+  applicability: {}
+  citation: {book: "PCB Design Guide - v1", page: 16, authority: 6}
+
+- id: clearance.general_through_hole
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: trace_clearance_mil
+    op: ">="
+    limit: 15
+    rationale: "15 mil is a good clearance for basic through-hole designs; tighter risks hairline shorts from etching"
+  applicability:
+    all_of:
+      - {field: package_family, op: "==", value: through_hole}
+  citation: {book: "PCB design tutorial (Jones D.)", page: 8, authority: 5}
+
+- id: clearance.smd_minimum
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: trace_clearance_mil
+    op: ">="
+    limit: 8
+    rationale: "8-10 mil is the minimum for dense SMD layouts; consult fab if going lower"
+  applicability:
+    all_of:
+      - {field: package_family, op: "in", value: [smd, qfn, bga]}
+  citation: {book: "PCB design tutorial (Jones D.)", page: 8, authority: 5}
+
+- id: clearance.mains_240v_minimum
+  kind: constraint
+  basis: spec
+  domain: [dfm, emc]
+  payload:
+    quantity: trace_clearance_mil
+    op: ">="
+    limit: 315
+    rationale: "8 mm (315 mil) absolute minimum spacing between 240V mains tracks and isolated signal tracks"
+  applicability:
+    all_of:
+      - {field: mains_voltage_present, op: "==", value: true}
+  citation: {book: "PCB design tutorial (Jones D.)", page: 8, authority: 5}
+
+- id: heatsink.grounded_bonding
+  kind: procedure
+  basis: heuristic
+  domain: [emc, thermal]
+  payload:
+    steps:
+      - {order: 1, action: "For high-speed VLSI processors (>=100 MHz), bond the heatsink to ground planes by a metallic fence"}
+      - {order: 2, action: "Decouple the heatsink ground posts with parallel capacitors on all four sides"}
+      - {order: 3, action: "This fence acts as a Faraday shield containing common-mode RF energy"}
+    rationale: "ungrounded heatsinks couple noise to nearby components and cables"
+  applicability:
+    all_of:
+      - {field: net_kind, op: "in", value: [clock, high_speed]}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 279, authority: 5}

@@ -106,6 +106,16 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     "f_res_hz",                       # plane cavity resonant frequency
     "wavelength_m",                   # at f_knee
     "f_knee_hz_derived",              # (if precomputed)
+    "crystal_to_ic_distance_mm",
+    "load_cap_to_crystal_distance_mm",
+    "has_oscillator_guard_ring",
+    "has_routing_under_oscillator",
+    "soldermask_clearance_mil",
+    "soldermask_thickness_mil",
+    "trace_clearance_mil",
+    "mains_voltage_present",
+    "via_inductance_nh",
+    "has_grounded_heatsink",
 })
 
 
