@@ -9,12 +9,17 @@ skidl_REPL.erc
 *.db
 data/
 # Books directory: ignore content, track metadata
-books/*
-!books/_manifest.json
-!books/_sources.yaml
 
 
 # Component library: ignore acquired artifacts, track metadata
 library/*
 !library/manifest.json
 !library/index.db.schema.sql
+
+# Knowledge base: ignore all data, track specific config files
+books/*
+!books/_manifest.json
+!books/_sources.yaml
+!books/_facts_seed.yaml
+!books/_facts_todo.md
+!books/_facts_*.yaml
