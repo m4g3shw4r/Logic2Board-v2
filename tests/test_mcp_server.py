@@ -1,7 +1,7 @@
 """Tests for Logic2Board MCP Server.
 
 Validates:
-- Tool registration (all 15 tools registered with descriptions and schemas)
+- Tool registration (all 18 tools registered with descriptions and schemas)
 - Tool execution (each tool callable, valid fixture paths return expected schema)
 - Error handling (missing files return clear error strings, no stack trace)
 - stdio transport (subprocess stdio JSON-RPC handshake, tools/list, and tools/call)
@@ -53,6 +53,9 @@ EXPECTED_TOOLS = {
     "analyze_net_lengths",
     "analyze_differential_pairs",
     "run_freerouting",
+    "acquire_component",
+    "list_library_components",
+    "get_library_component",
     "design_info",
 }
 
@@ -398,7 +401,7 @@ def test_stdio_raw_jsonrpc_protocol() -> None:
         list_resp = send_and_receive(list_req)
         assert list_resp.get("id") == 2
         tools_list = list_resp["result"]["tools"]
-        assert len(tools_list) == 15
+        assert len(tools_list) == 18
         tool_names = {t["name"] for t in tools_list}
         assert tool_names == EXPECTED_TOOLS
 

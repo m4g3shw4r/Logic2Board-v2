@@ -36,6 +36,7 @@ def test_acquire_component_mpn(mock_gf, mock_gs, mock_edd, mock_ad, mock_find, t
 @patch("src.sourcing.easyeda.fetch_easyeda_component")
 @patch("src.kicad.easyeda_converter.convert_both")
 @patch("src.kicad.reader.read_file")
+@pytest.mark.network
 def test_acquire_mpn_routes_through_easyeda(mock_rf, mock_cb, mock_fec, mock_ad, mock_find, tmp_path):
     mock_find.return_value = [PartCandidate(mpn="LM317", manufacturer="TI", provider="lcsc", provider_part_id="C347367", stock=100, price_breaks=[], is_jlcpcb_basic=False)]
     mock_ad.return_value = None # No datasheet
