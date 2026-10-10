@@ -23,3 +23,9 @@ books/*
 !books/_facts_seed.yaml
 !books/_facts_todo.md
 !books/_facts_*.yaml
+
+# KiCad project-local files
+*.kicad_prl
+*.kicad_prl.lock
+*.kicad_pcb-bak
+fp-info-cache
