@@ -1,9 +1,8 @@
 """Tests for the format converter.
 
-Real conversion tests are marked `network`-adjacent because they shell
-out to kicad-cli, which needs a working KiCad install. Tests that don't
-require a board are marked `slow` and run by default; tests that need
-one are marked `network` and skipped.
+Tests that shell out to kicad-cli are marked network (skipped by default
+via pytest addopts -m 'not network'). Run them explicitly with:
+    pytest tests/test_format_convert.py -m network
 """
 from pathlib import Path
 
@@ -37,27 +36,39 @@ def test_sch_export_formats():
         assert name in SCH_EXPORT_FORMATS, f"{name} missing from sch export"
 
 
-FIXTURE = Path("tests/fixtures/kicad/demos/sonde_xilinx.kicad_pcb")
-
-
-@pytest.mark.network
-def test_fab_package_produces_gerbers(tmp_path: Path):
-    from src.tools.format_convert.pipeline import fab_package
-    if not FIXTURE.exists():
-        pytest.skip(f"fixture missing: {FIXTURE}")
-    result = fab_package(FIXTURE, tmp_path / "fab")
-    assert result.ok, result.summary()
-    assert (tmp_path / "fab" / "conversion_report.yaml").exists()
-    assert (tmp_path / "fab" / "gerbers").exists()
-    assert any((tmp_path / "fab" / "gerbers").iterdir()), "gerbers dir is empty"
-
-
-@pytest.mark.network
 def test_import_unrecognized_format_errors_gracefully(tmp_path: Path):
     from src.tools.format_convert.pipeline import import_board
     fake = tmp_path / "bogus.SchDoc"
     fake.write_text("not a real altium file")
     result = import_board(fake, tmp_path / "out", input_format="altium")
-    # Either kicad-cli errors, or it produces an empty board — either way
-    # we must NOT crash; a report must be written.
     assert (tmp_path / "out" / "conversion_report.yaml").exists()
+    assert not result.ok
+
+
+@pytest.mark.network
+def test_import_eagle_minimal(tmp_path: Path):
+    from src.tools.format_convert.pipeline import import_board
+    fixture = Path("tests/fixtures/eagle/minimal.brd")
+    if not fixture.exists():
+        pytest.skip(f"fixture missing: {fixture}")
+    result = import_board(fixture, tmp_path / "out", input_format="eagle")
+    assert result.ok, result.summary()
+    kicad_file = tmp_path / "out" / "minimal.kicad_pcb"
+    assert kicad_file.exists()
+    assert kicad_file.stat().st_size > 1000
+    assert result.import_report is not None
+    assert "layer_mapping" in result.import_report
+    assert not result.import_report.get("errors")
+
+
+@pytest.mark.network
+def test_fab_package_produces_gerbers(tmp_path: Path):
+    from src.tools.format_convert.pipeline import fab_package
+    fixture = Path("tests/fixtures/kicad/demos/sonde_xilinx.kicad_pcb")
+    if not fixture.exists():
+        pytest.skip(f"fixture missing: {fixture}")
+    result = fab_package(fixture, tmp_path / "fab")
+    assert result.ok, result.summary()
+    assert (tmp_path / "fab" / "conversion_report.yaml").exists()
+    assert (tmp_path / "fab" / "gerbers").exists()
+    assert any((tmp_path / "fab" / "gerbers").iterdir()), "gerbers dir is empty"
