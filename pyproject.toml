@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 l2b = "src.cli.main:main"
+l2b-doc-to-md = "src.tools.doc_to_md.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
