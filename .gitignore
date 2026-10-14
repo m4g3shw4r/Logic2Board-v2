@@ -15,6 +15,7 @@ data/
 library/*
 !library/manifest.json
 !library/index.db.schema.sql
+!library/README.md
 
 # Knowledge base: ignore all data, track specific config files
 books/*
@@ -23,6 +24,7 @@ books/*
 !books/_facts_seed.yaml
 !books/_facts_todo.md
 !books/_facts_*.yaml
+!books/README.md
 
 # KiCad project-local files
 *.kicad_prl
