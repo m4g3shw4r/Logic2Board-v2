@@ -38,6 +38,7 @@ from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
 from src.bom.generator import generate_bom
+from src.models.ir import Circuit
 
 warnings.filterwarnings("ignore")
 logging.getLogger("httpx").setLevel(logging.ERROR)
@@ -277,24 +278,48 @@ def cmd_netlist(args):
 def cmd_reconcile(args):
     try:
         target_path = path_policy(args.circuit_path, must_exist=True)
+        sch_target_path = (
+            path_policy(args.sch_path, must_exist=True)
+            if getattr(args, "sch_path", None)
+            else None
+        )
     except FileNotFoundError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
-        
-    circuit = read_file(target_path)
+
+    c1 = read_file(target_path)
+    if sch_target_path:
+        c2 = read_file(sch_target_path)
+        pcb_c = c1 if c1.board else (c2 if c2.board else c1)
+        sch_c = c2 if c2.schematic else (c1 if c1.schematic else c2)
+        circuit = Circuit(
+            ir_version="1.0.0",
+            units=pcb_c.units,
+            sources=pcb_c.sources + sch_c.sources,
+            schematic=sch_c.schematic,
+            board=pcb_c.board,
+            findings=[
+                f
+                for f in pcb_c.findings + sch_c.findings
+                if f.code != "missing_design_side"
+            ],
+        )
+    else:
+        circuit = c1
+
     res = reconcile_engine(circuit)
-    status = getattr(res, 'status', 'fail')
-    
+    status = getattr(res, "status", "fail")
+
     if args.json:
         _print_json(res)
-        sys.exit(1 if status == 'fail' else 0)
-        
+        sys.exit(1 if status == "fail" else 0)
+
     print(f"status: {status}")
-    findings = getattr(res, 'findings', [])
+    findings = getattr(res, "findings", [])
     for f in findings:
         print(f"- {f}")
-        
-    sys.exit(1 if status == 'fail' else 0)
+
+    sys.exit(1 if status == "fail" else 0)
 
 def cmd_outline(args):
     try:
@@ -1111,13 +1136,72 @@ def cmd_review(args):
               f"{summary.get('via_count', 0)} vias")
         print(f"Domain: {getattr(args, 'domain', 'all').upper()} | Overall Status: {report.status}")
         print("-" * 60)
+        seen_keys = set()
         for res in report.results:
+            net_ctx = (
+                f" [{res.target_name}]"
+                if getattr(res, "target_type", "") == "net"
+                and getattr(res, "target_name", "")
+                else ""
+            )
+            dedup_key = (
+                res.verdict,
+                res.fact_id,
+                res.message,
+                getattr(res, "target_name", ""),
+            )
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
             status_tag = f"[{res.verdict}]"
-            print(f"{status_tag:10} {res.fact_id}: {res.message}")
+            print(f"{status_tag:10} {res.fact_id}{net_ctx}: {res.message}")
             if res.citation:
                 print(f"           Citation: {res.citation}")
         print("-" * 60)
         print(f"Summary: {report.passed_count} PASSED, {report.failed_count} FAILED, {report.unknown_count} UNKNOWN")
+
+
+def cmd_emit(args):
+    """Deterministically emit KiCad schematic, PCB layout, and proposal."""
+    from src.emit.project import emit_project
+
+    out_dir = Path(args.output_dir)
+    res = emit_project(
+        output_dir=out_dir,
+        name=args.name or "regulator",
+        vin=args.vin,
+        vout=args.vout,
+        iout=args.iout,
+        fab=args.fab,
+        from_proposal=getattr(args, "from_proposal", None),
+    )
+
+    if getattr(args, "json", False):
+        summary = {
+            "name": res["name"],
+            "schematic_path": res["schematic_path"],
+            "pcb_path": res["pcb_path"],
+            "proposal_path": res["proposal_path"],
+            "verification": res["verification"],
+        }
+        print(json.dumps(summary, indent=2))
+        return
+
+    print("=" * 60)
+    print(f"EMITTED HARDWARE PROJECT: {res['name']}")
+    print("=" * 60)
+    print(f"Output Directory: {out_dir.resolve()}")
+    print(f"Schematic:        {res['schematic_path']}")
+    print(f"PCB Layout:       {res['pcb_path']}")
+    print(f"Proposal:         {res['proposal_path']}")
+    print("-" * 60)
+    print("IMMEDIATE VERIFICATION SUMMARY:")
+    v = res["verification"]
+    print(f"  - Outline:    [{v['outline']['status'].upper()}] (valid: {v['outline']['valid']})")
+    print(f"  - Reconcile:  [{v['reconcile']['status'].upper()}] ({v['reconcile']['matches']} matched, {v['reconcile']['errors']} errors)")
+    print(f"  - Fab Check:  [{('PASS' if v['fab_check']['passed'] else 'FAIL')}] {v['fab_check']['fab'].upper()} (${v['fab_check']['cost_usd']:.2f}, {v['fab_check']['lead_time_days']:.1f} days, {v['fab_check']['violations']} violations)")
+    print(f"  - Review:     [{v['review']['status']}] ({v['review']['passed']} passed, {v['review']['failed']} failed, {v['review']['unknown']} unknown)")
+    print("=" * 60)
 
 
 def main():
@@ -1177,7 +1261,8 @@ def main():
 
     # reconcile
     p_reconcile = subparsers.add_parser("reconcile", help="Reconcile schematic/layout")
-    p_reconcile.add_argument("circuit_path", help="Circuit file path")
+    p_reconcile.add_argument("circuit_path", help="Circuit file path or PCB file path")
+    p_reconcile.add_argument("sch_path", nargs="?", default=None, help="Optional schematic file path")
     p_reconcile.add_argument("--json", action="store_true", help="JSON output")
     p_reconcile.set_defaults(func=cmd_reconcile)
 
@@ -1366,6 +1451,18 @@ def main():
     p_review.add_argument("--domain", choices=["si", "emc", "power", "thermal", "dfm", "all"], default="all", help="Domain filter (default: all)")
     p_review.add_argument("--json", action="store_true", help="Emit structured JSON review report")
     p_review.set_defaults(func=cmd_review)
+
+    # emit
+    p_emit = subparsers.add_parser("emit", help="Emit KiCad schematic and PCB layout")
+    p_emit.add_argument("--vin", type=float, default=5.0, help="Input voltage (V)")
+    p_emit.add_argument("--vout", type=float, default=3.3, help="Output voltage (V)")
+    p_emit.add_argument("--iout", type=float, default=0.5, help="Output current (A)")
+    p_emit.add_argument("--fab", default="jlcpcb", help="Target PCB manufacturer")
+    p_emit.add_argument("-o", "--output-dir", required=True, help="Output directory for generated files")
+    p_emit.add_argument("--name", default="regulator", help="Project and file base name")
+    p_emit.add_argument("--from-proposal", default=None, help="Path to input proposal JSON file")
+    p_emit.add_argument("--json", action="store_true", help="JSON output")
+    p_emit.set_defaults(func=cmd_emit)
 
     args = parser.parse_args()
     
