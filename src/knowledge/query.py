@@ -1,6 +1,7 @@
 """Query the fact store by DesignContext."""
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any
 
@@ -9,15 +10,35 @@ from src.knowledge.loader import load_facts
 from src.knowledge.predicate import Tri, evaluate as eval_pred
 
 
+@functools.lru_cache(maxsize=32)
+def _load_cached_facts_tuple(path_str: str) -> tuple[Fact, ...]:
+    """LRU cache helper loading facts once from disk."""
+    return tuple(load_facts(Path(path_str)))
+
+
 class FactStore:
-    """In-memory fact store. Load once, query many times."""
+    """In-memory fact store with LRU caching. Load once, query many times."""
 
     def __init__(self, facts: list[Fact]):
         self._facts = facts
+        self._cache: dict[tuple, tuple[list[Fact], list[Fact], list[Fact]]] = {}
 
     @classmethod
-    def from_yaml(cls, path: Path) -> "FactStore":
-        return cls(load_facts(path))
+    def from_yaml(cls, path: Path | str, use_cache: bool = True) -> "FactStore":
+        path_obj = Path(path).resolve()
+        if use_cache:
+            facts = list(_load_cached_facts_tuple(str(path_obj)))
+            return cls(facts)
+        return cls(load_facts(path_obj))
+
+    @staticmethod
+    def clear_all_caches() -> None:
+        """Clear disk loading LRU cache."""
+        _load_cached_facts_tuple.cache_clear()
+
+    def clear_query_cache(self) -> None:
+        """Clear instance query evaluation cache."""
+        self._cache.clear()
 
     def __len__(self) -> int:
         return len(self._facts)
@@ -37,6 +58,16 @@ class FactStore:
         - unmatched: applicability evaluated FALSE
         - undetermined: applicability evaluated UNKNOWN (missing field)
         """
+        # Create hashable key for query cache if possible
+        try:
+            cache_key = (tuple(sorted((k, v) for k, v in ctx.items() if not isinstance(v, (list, dict, set)))), domain)
+        except Exception:
+            cache_key = None
+
+        if cache_key is not None and cache_key in self._cache:
+            m, u, und = self._cache[cache_key]
+            return list(m), list(u), list(und)
+
         matched: list[Fact] = []
         unmatched: list[Fact] = []
         undetermined: list[Fact] = []
@@ -51,6 +82,9 @@ class FactStore:
                 unmatched.append(f)
             else:
                 undetermined.append(f)
+
+        if cache_key is not None:
+            self._cache[cache_key] = (matched, unmatched, undetermined)
 
         return matched, unmatched, undetermined
 

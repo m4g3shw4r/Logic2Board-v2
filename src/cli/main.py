@@ -67,7 +67,14 @@ def cmd_lookup(args):
         print(f"Error: Database not found at {args.db}", file=sys.stderr)
         sys.exit(1)
     
-    hits = search(query=args.query, db_path=db_path, limit=args.limit, min_score=args.min_score, related_limit=args.related_limit)
+    hits = search(
+        query=args.query,
+        db_path=db_path,
+        limit=args.limit,
+        min_score=args.min_score,
+        related_limit=args.related_limit,
+        hybrid=True,
+    )
     if args.json:
         _print_json(hits)
         return
@@ -79,10 +86,12 @@ def cmd_lookup(args):
         title_or_path = path if path else getattr(h, "book_title", "Unknown")
         page = getattr(h, "page_number", "?")
         text = getattr(h, "text", "")
+        btype = getattr(h, "block_type", None)
+        btype_tag = f" [{btype}]" if btype else ""
         if not getattr(args, "full", False) and len(text) > 200:
             text = text[:197] + "..."
             
-        print(f"[{i}] {title_or_path}, p.{page} (score={score:.3f}, authority={auth})")
+        print(f"[{i}] {title_or_path}, p.{page}{btype_tag} (score={score:.4f}, authority={auth})")
         print(f"    {text.strip()}")
         
         related_chunks = getattr(h, "related_chunks", [])
@@ -1085,7 +1094,7 @@ def main():
     p_lookup.add_argument("query", help="Query string")
     p_lookup.add_argument("--limit", type=int, default=5, help="Result limit")
     p_lookup.add_argument("--related-limit", type=int, default=3, help="Max related chunks per hit")
-    p_lookup.add_argument("--min-score", type=float, default=0.4, help="Minimum score")
+    p_lookup.add_argument("--min-score", type=float, default=0.0, help="Minimum score")
     p_lookup.add_argument("--db", default="data/knowledge.db", help="Database path")
     p_lookup.add_argument("--json", action="store_true", help="JSON output")
     p_lookup.add_argument("--full", action="store_true", help="Show full text")

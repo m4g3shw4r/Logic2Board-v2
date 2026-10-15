@@ -116,6 +116,29 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     "mains_voltage_present",
     "via_inductance_nh",
     "has_grounded_heatsink",
+
+    # ---------------------------------------------------- Phase 12.4 extensions
+    "delta_v_v",
+    "delta_i_a",
+    "delta_i_l_a",
+    "assembly_method",
+    "trace_width_mil",
+    "trace_space_mil",
+    "via_pad_mil",
+    "silkscreen_stroke_mil",
+    "silkscreen_height_mil",
+    "tp_pitch_mil",
+    "tp_edge_distance_mil",
+    "pin_pitch_mil",
+    "ripple_current_ratio",
+    "timing_margin_s",
+    "clock_period_s",
+    "t_clk_q_s",
+    "t_logic_s",
+    "t_setup_s",
+    "t_skew_s",
+    "has_unconnected_via_stubs",
+    "has_bypass_return_via",
 })
 
 

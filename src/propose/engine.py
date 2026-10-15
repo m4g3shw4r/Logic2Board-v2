@@ -4,7 +4,7 @@ from pathlib import Path
 from .models import DesignSpec, DesignProposal, SpecAmbiguousError, SpecInfeasibleError
 from .pareto import generate_pareto_frontier
 from .adversarial import review_proposal
-from .rules import extract_and_check_rules
+from .rules import extract_and_check_rules, extract_rules_for_proposal
 from .simulate import verify_proposal
 from .iterate import apply_constraints, SpecInfeasibleError
 
@@ -204,7 +204,7 @@ def propose_designs(
         if not no_adversarial:
             review_proposal(p, spec)
         if not no_rules:
-            extract_and_check_rules(p)
+            extract_rules_for_proposal(p, spec)
         if not no_simulate:
             verify_proposal(p, spec)
 

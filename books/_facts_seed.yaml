@@ -1436,3 +1436,216 @@
     all_of:
       - {field: net_kind, op: "in", value: [clock, high_speed]}
   citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 279, authority: 5}
+
+- id: bogatin.dfm.trace_width.no_cost_adder
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: trace_width_mil
+    op: ">="
+    limit: 6.0
+    rationale: "Default no-cost-adder trace width minimum for standard prototype PCB fabrication"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 113, authority: 10}
+  notes: "6 mil trace width is standard baseline across standard prototype PCB manufacturers without cost adders."
+
+- id: bogatin.dfm.trace_space.no_cost_adder
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: trace_space_mil
+    op: ">="
+    limit: 6.0
+    rationale: "Default no-cost-adder trace-to-trace spacing minimum for standard prototype PCB fabrication"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 113, authority: 10}
+
+- id: bogatin.dfm.via_drill.no_cost_adder
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: via_drill_mil
+    op: ">="
+    limit: 13.0
+    rationale: "Default no-cost-adder via drill minimum diameter"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: bogatin.dfm.via_pad.no_cost_adder
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: via_pad_mil
+    op: ">="
+    limit: 25.0
+    rationale: "Default no-cost-adder via capture pad minimum diameter"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 170, authority: 10}
+
+- id: bogatin.dfm.silkscreen_stroke.legibility
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: silkscreen_stroke_mil
+    op: ">="
+    limit: 6.0
+    rationale: "Minimum stroke line width for legible silkscreen text"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 488, authority: 10}
+
+- id: bogatin.dfm.silkscreen_height.legibility
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: silkscreen_height_mil
+    op: ">="
+    limit: 50.0
+    rationale: "Minimum character height for readable silkscreen reference designators"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 488, authority: 10}
+
+- id: bogatin.dfm.test_point_pitch.accessibility
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: tp_pitch_mil
+    op: ">="
+    limit: 100.0
+    rationale: "Test point center-to-center pitch for standard pogo pin and scope probe access"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 361, authority: 10}
+
+- id: bogatin.dfm.test_point_edge_distance
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: tp_edge_distance_mil
+    op: "<="
+    limit: 100.0
+    rationale: "Keep test points within 100 mil of board edge for oscilloscope clip grounding"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 361, authority: 10}
+
+- id: bogatin.dfm.manual_assembly_pitch
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: pin_pitch_mil
+    op: ">="
+    limit: 50.0
+    rationale: "Manual assembly IC pin pitch guideline to avoid solder bridging"
+  applicability:
+    all_of:
+      - {field: assembly_method, op: "==", value: manual}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 409, authority: 10}
+
+- id: johnson.signal_integrity.via_plane_transition_return
+  kind: failure_mode
+  basis: heuristic
+  domain: [signal_integrity, emc]
+  payload:
+    trigger: "Signal via transitions across reference planes of different DC potential"
+    consequence: "Return current detour causes power plane noise and increased EMI emissions"
+    mitigation: "Place a bypass capacitor return via immediately adjacent to the transition via"
+  applicability:
+    all_of:
+      - {field: has_layer_transition, op: "==", value: true}
+  citation: {book: "High-Speed Signal Propagation Advanced Black Magic", page: 333, authority: 9}
+
+- id: johnson.signal_integrity.timing_margin
+  kind: formula
+  basis: derived
+  domain: [signal_integrity]
+  payload:
+    expr: "clock_period_s - (t_clk_q_s + t_logic_s + t_setup_s + t_skew_s)"
+    description: "Timing margin slack in synchronous digital clock period"
+  applicability: {}
+  citation: {book: "High-Speed Signal Propagation Advanced Black Magic", page: 589, authority: 9}
+
+- id: montrose.emc.pdn_target_impedance
+  kind: formula
+  basis: derived
+  domain: [power_integrity, emc]
+  payload:
+    expr: "delta_v_v / delta_i_a"
+    description: "Common-path PDN target impedance formula: Z_target = delta_V / delta_I"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 78, authority: 8}
+
+- id: montrose.dfm.unconnected_via_stubs
+  kind: procedure
+  basis: spec
+  domain: [dfm, signal_integrity]
+  payload:
+    steps:
+      - {order: 1, action: "Identify via pads and barrels extending beyond active routing layers"}
+      - {order: 2, action: "Apply backdrilling or stub elimination prior to fabrication photoplotting"}
+    rationale: "Unconnected via stubs act as quarter-wave open stubs attenuating high frequencies"
+  applicability: {}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 244, authority: 8}
+
+- id: buck.inductor.ripple_current_ratio_max
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: ripple_current_ratio
+    op: "<="
+    limit: 0.4
+    rationale: "Buck converter inductor ripple current target maximum (delta_I_L / I_out <= 0.4)"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "Digital control of high-frequency switched-mode power converters", page: 45, authority: 9}
+
+- id: buck.inductor.ripple_current_ratio_min
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: ripple_current_ratio
+    op: ">="
+    limit: 0.2
+    rationale: "Buck converter inductor ripple current target minimum (delta_I_L / I_out >= 0.2)"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "Digital control of high-frequency switched-mode power converters", page: 45, authority: 9}
+
+- id: buck.vrm.loop_inductance_decoupling_proximity
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, emc]
+  payload:
+    quantity: decoupling_cap_distance_to_ic_mm
+    op: "<="
+    limit: 5.0
+    rationale: "VRM input/output loop inductance minimization by placing decoupling capacitors <= 5mm from IC"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: buck}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 378, authority: 10}
+
+- id: ldo.thermal.power_dissipation_limit
+  kind: constraint
+  basis: heuristic
+  domain: [thermal, power_integrity]
+  payload:
+    quantity: power_dissipation_w
+    op: "<="
+    limit_expr: "(125.0 - ambient_c) / 200.0"
+    rationale: "LDO maximum power dissipation to keep junction temperature below 125C with theta_ja = 200 C/W"
+  applicability:
+    all_of:
+      - {field: topology, op: "==", value: ldo}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 184, authority: 10}
+
