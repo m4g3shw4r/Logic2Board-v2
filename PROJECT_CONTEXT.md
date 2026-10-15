@@ -331,22 +331,50 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 - **Vision Document Converter (`src/tools/doc_to_md/`, `l2b-doc-to-md`)**: Multi-format document parser with local Ollama vision model figure tagging.
 - **Fixed MCP Server Tests (`dfa0836`)**: Verified all 18 tools registered and callable over stdio JSON-RPC.
 
+### Phase 15 — Manufacturer Capability Database
+*Tests: 432 passing*
+- Structured, queryable capability database across 6 major PCB manufacturers: JLCPCB, PCBWay, OSHPark, Aisler, Seeed Studio, MacroFab (`data/fabs/*.json`).
+- Deterministic constraint checking against real board geometries (`src/fabs/`).
+- Fab cost estimation and turnaround time modeling.
+- CLI subcommands: `l2b fabs`, `l2b fab-show <fab>`, `l2b fab-check <pcb> --fab <fab>`, `l2b fab-compare <pcb>`.
+- Proposer Pareto filtering: `--fab`, `--max-cost`, `--max-lead-days`, `--board-size` hard constraint integration.
+
+### Phase 12.4 — Hybrid FTS5+Vec Knowledge Base & Seed Facts Expansion
+*Tests: 448 passing*
+- Structural sieve and block classifier (`src/knowledge/sieve.py`) to eliminate noise chunks and tag structural types (rule, table, formula, code, prose).
+- Hybrid search combining SQLite FTS5 BM25 text ranking and vector cosine similarity via Reciprocal Rank Fusion (RRF).
+- Ingested 17 new high-value formal facts covering power topologies (LDO, Buck, Boost) and physical layout constraints (total: 119 seed facts).
+- Grounded executable design rule binding in `src/propose/rules.py` with strict (book, page) provenance.
+
+### Phase 13 — Deterministic Board Reviewer Expansion & CLI Integration
+*Tests: 465 passing*
+- Expanded physical board measurers (`src/reviewer/measures.py`) for:
+  - Silkscreen legibility & pad clearance (`silkscreen_stroke_mil`, `silkscreen_height_mil`, `silkscreen_over_pad_count`).
+  - Component rotation & alignment consistency (`non_orthogonal_component_count`, `polarized_orientation_variance`).
+  - Connector & test point accessibility (`connector_edge_distance_mm`, `tp_edge_distance_mil`, `tp_pitch_mil`).
+  - Decoupling capacitor proximity & current loop area (`decoupling_cap_distance_to_ic_mm`, `decoupling_loop_area_mm2`).
+  - Unconnected / dangling via count (`unconnected_via_count`).
+- Reviewer KiCad adapter (`src/reviewer/kicad_adapter.py`) extracting `Edge.Cuts` geometry, footprint rotations, pad boundaries, and silkscreen text elements from `.kicad_pcb`.
+- Context builder (`src/reviewer/context.py`) populating measured physical variables into `build_board_context` and `build_net_contexts`.
+- Aligned 125 total seed facts in `books/_facts_seed.yaml` backed by authoritative citations (Bogatin, Montrose, Morrison).
+- Subcommand `l2b review <board.kicad_pcb>` with `--domain <si|emc|power|thermal|dfm|all>` and `--json` support.
+
 ---
 
 ## Part 6 — Priority Directions
 
 ### Priority 1 — Typed Knowledge Graph (Foundation Landed)
 - Schema established and verified: `FactKind` (`FORMULA`, `CONSTRAINT`, `FAILURE_MODE`).
-- 100 seed facts hand-curated and passing verification.
+- 125 seed facts hand-curated and passing verification.
 - Next step: Expand to 150+ facts covering the 5 main power topologies (LDO, Buck, Boost, Flyback, Buck-Boost).
 
 ### Priority 2 — Decision Layer (GLiNER + Jev)
 - **GLiNER2.5-Decide** (local 340M encoder): Target for automated pinout table extraction and rule span extraction.
 - **Jev (TypeSafe System One)**: Cloud API for high-level trade-off judgment calls, readability scoring, and subjective topology tiebreakers. (Architectural decision needed on local vs. cloud API).
 
-### Priority 3 — The Deterministic Board Reviewer (Core Landed)
-- `src/reviewer` currently measures physical quantities and evaluates facts.
-- Expand measurers to include: silkscreen-over-copper checks, component rotation consistency, connector edge accessibility, test point reachability, and decoupling loop area.
+### Priority 3 — The Deterministic Board Reviewer (Landed & Integrated)
+- `src/reviewer` measures physical quantities, evaluates constraint facts, and reports pass/fail/unknown with citations.
+- Exposed via CLI `l2b review`.
 
 ---
 
@@ -367,10 +395,11 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 | **12.1** | Real proposer integration | Complete | 11.3 |
 | **12.2** | Proposer fixes (ngspice check, rationale, Pareto) | Complete | 12.1 |
 | **12.3** | Typed fact store (100 seed facts), Deriver, Reviewer core, Tools | Complete | 12.2 |
-| **13** | Board Reviewer Expansion (readability + silkscreen + IPC checks) | In Progress | 12.3 |
+| **15** | Manufacturer Capability DB (JLCPCB, PCBWay, OSHPark, Aisler, Seeed, MacroFab) | Complete | None |
+| **12.4** | Structure-Aware Book Ingestion, Hybrid FTS5+Vec Retrieval & 119 Facts | Complete | 12.3, 15 |
+| **13** | Deterministic Board Reviewer Expansion & `l2b review` CLI | Complete | 12.3, 12.4 |
 | **14** | Freerouting Integration enhancements (Specctra DSN script bridge) | In Progress | 13 |
-| **15** | Manufacturer Capability DB (JLCPCB, PCBWay, OSHPark constraint sets) | Independent | None |
-| **16** | 5-Topology Knowledge Graph Expansion (hand-curate to 150+ facts) | In Progress | 12.3 |
+| **16** | 5-Topology Knowledge Graph Expansion (hand-curate to 150+ facts) | In Progress | 12.4 |
 | **17** | GLiNER local integration for datasheet table extraction | Planned | 16 |
 | **18** | Jev decision layer integration | Planned | 17 |
 | **19** | Schematic Emitter (DesignProposal → `.kicad_sch`) | Planned | 13 |

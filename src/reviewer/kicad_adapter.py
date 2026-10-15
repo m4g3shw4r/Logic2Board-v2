@@ -16,12 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from src.kicad.reader import read_file
+from src.kicad.sexpr import atoms, child, children, parse_sexpression, scalar
 from src.models.ir import Board as IRBoard
 from src.models.ir import Observation
 
-from .board_ir import Board, Component, Net, Track, Via
+from .board_ir import Board, Component, Line, Net, Pad, Point2D, Text, Track, Via
 from .context import infer_net_kind
 
+read_kicad_board = read_file
 MM_TO_MIL = 39.3701
 
 # Industry-standard defaults for fields the current IR does not carry.
@@ -168,20 +170,49 @@ def board_from_ir(ir_board: IRBoard) -> Board:
         if not isinstance(ref, str) or not ref:
             continue
         pos = _point_xy(_obs_value(fp.position, None))
+        pos_obs_val = _obs_value(fp.position, None)
+        rotation = float(getattr(pos_obs_val, "rotation", 0.0) or 0.0)
+
         pins: dict[str, tuple[float, float]] = {}
+        pads_list: list[Pad] = []
         for pad in fp.pads:
             pad_num = _obs_value(pad.number, "")
             pad_pos = _point_xy(_obs_value(pad.position, None))
+            pad_size = _point_xy(_obs_value(pad.size, None)) or (0.0, 0.0)
+            pad_net = _obs_value(pad.net, None)
+            pad_layers = _obs_value(pad.layers, []) or []
             if isinstance(pad_num, str) and pad_num and pad_pos is not None:
                 pins[pad_num] = pad_pos
+            pads_list.append(Pad(
+                number=str(pad_num or ""),
+                position_mm=pad_pos or (0.0, 0.0),
+                size_mm=pad_size,
+                net_name=str(pad_net) if pad_net else None,
+                layers=[str(lyr) for lyr in pad_layers],
+            ))
+
         reviewer.components.append(Component(
             ref=ref,
             value=_obs_value(fp.value, None),
             package_class=_package_class_for(fp),
             family=_obs_value(fp.library_id, None),
             position_mm=pos,
+            rotation=rotation,
             pins=pins,
+            pads=pads_list,
         ))
+
+    # ----------------------------------------------------------- edge cuts
+    for ol in getattr(ir_board, "outline", []):
+        start_pt = _point_xy(_obs_value(ol.start, None))
+        end_pt = _point_xy(_obs_value(ol.end, None))
+        layer_name = str(_obs_value(ol.layer, "Edge.Cuts"))
+        if start_pt is not None and end_pt is not None:
+            reviewer.edge_cuts.append(Line(
+                start=Point2D(start_pt[0], start_pt[1]),
+                end=Point2D(end_pt[0], end_pt[1]),
+                layer=layer_name,
+            ))
 
     # -------------------------------------------------- board-level fields
     reviewer.layer_count = _count_copper_layers(ir_board.layers)
@@ -201,9 +232,91 @@ def board_from_ir(ir_board: IRBoard) -> Board:
     return reviewer
 
 
+def _extract_silkscreen(path: Path | str, reviewer: Board) -> None:
+    """Extract silkscreen texts from KiCad S-expression source file."""
+    try:
+        p = Path(path)
+        if not p.exists():
+            return
+        content = p.read_text(encoding="utf-8", errors="ignore")
+        root = parse_sexpression(content)
+        comp_by_ref = {c.ref: c for c in reviewer.components}
+
+        # Board-level gr_text
+        for gr in children(root, "gr_text"):
+            layer = scalar(gr, "layer") or ""
+            at_node = child(gr, "at")
+            at_vals = atoms(at_node) if at_node else []
+            pos = (float(at_vals[0]), float(at_vals[1])) if len(at_vals) >= 2 else (0.0, 0.0)
+            fx = child(gr, "effects")
+            fnt = child(fx, "font") if fx else None
+            sz = child(fnt, "size") if fnt else None
+            th = scalar(fnt, "thickness") if fnt else None
+            sz_vals = atoms(sz) if sz else []
+            h = float(sz_vals[0]) if len(sz_vals) >= 1 else 1.0
+            w = float(sz_vals[1]) if len(sz_vals) >= 2 else h
+            st = float(th) if th is not None else 0.15
+            txt_str = atoms(gr)[0] if atoms(gr) else ""
+            txt_obj = Text(text=str(txt_str), layer=str(layer), height_mm=h, width_mm=w, stroke_width_mm=st, position_mm=pos)
+            reviewer.texts.append(txt_obj)
+
+        # Footprint fp_text
+        for fp_node in children(root, "footprint"):
+            ref = ""
+            for prop in children(fp_node, "property"):
+                p_atoms = atoms(prop)
+                if p_atoms and p_atoms[0] == "Reference" and len(p_atoms) > 1:
+                    ref = p_atoms[1]
+                    break
+            if not ref:
+                for txt in children(fp_node, "fp_text"):
+                    t_atoms = atoms(txt)
+                    if t_atoms and t_atoms[0] == "reference" and len(t_atoms) > 1:
+                        ref = t_atoms[1]
+                        break
+
+            comp = comp_by_ref.get(ref)
+            for txt in children(fp_node, "fp_text"):
+                layer = scalar(txt, "layer") or ""
+                at_node = child(txt, "at")
+                at_vals = atoms(at_node) if at_node else []
+                pos = (float(at_vals[0]), float(at_vals[1])) if len(at_vals) >= 2 else (0.0, 0.0)
+                fx = child(txt, "effects")
+                fnt = child(fx, "font") if fx else None
+                sz = child(fnt, "size") if fnt else None
+                th = scalar(fnt, "thickness") if fnt else None
+                sz_vals = atoms(sz) if sz else []
+                h = float(sz_vals[0]) if len(sz_vals) >= 1 else 1.0
+                w = float(sz_vals[1]) if len(sz_vals) >= 2 else h
+                st = float(th) if th is not None else 0.15
+                t_atoms = atoms(txt)
+                txt_str = t_atoms[1] if len(t_atoms) > 1 else (t_atoms[0] if t_atoms else "")
+                txt_obj = Text(text=str(txt_str), layer=str(layer), height_mm=h, width_mm=w, stroke_width_mm=st, position_mm=pos)
+                reviewer.texts.append(txt_obj)
+                if comp is not None:
+                    comp.graphic_texts.append(txt_obj)
+    except Exception:
+        pass
+
+
 def board_from_kicad(path: Path | str) -> Board:
     """Load a .kicad_pcb file and project it to the reviewer's Board."""
     circuit = read_file(path)
     if circuit.board is None:
         raise ValueError(f"{path}: no board data found")
-    return board_from_ir(circuit.board)
+    board = board_from_ir(circuit.board)
+    _extract_silkscreen(path, board)
+    return board
+
+
+def board_to_reviewer_input(obj: Any) -> Board:
+    """Convert various input types (Board, IRBoard, Circuit, path) to a reviewer Board."""
+    if isinstance(obj, Board):
+        return obj
+    if isinstance(obj, (str, Path)):
+        return board_from_kicad(obj)
+    if hasattr(obj, "board") and obj.board is not None:
+        return board_from_ir(obj.board)
+    if isinstance(obj, IRBoard):
+        return board_from_ir(obj)
+    raise TypeError(f"Cannot convert {type(obj)} to reviewer Board")

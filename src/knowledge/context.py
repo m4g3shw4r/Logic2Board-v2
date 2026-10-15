@@ -139,6 +139,14 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     "t_skew_s",
     "has_unconnected_via_stubs",
     "has_bypass_return_via",
+
+    # ---------------------------------------------------- Phase 13 extensions
+    "silkscreen_over_pad_count",
+    "non_orthogonal_component_count",
+    "polarized_orientation_variance",
+    "connector_edge_distance_mm",
+    "decoupling_loop_area_mm2",
+    "unconnected_via_count",
 })
 
 

@@ -1649,3 +1649,75 @@
       - {field: topology, op: "==", value: ldo}
   citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 184, authority: 10}
 
+- id: bogatin.dfm.silkscreen_over_pad.clearance
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: silkscreen_over_pad_count
+    op: "=="
+    limit: 0
+    rationale: "Silkscreen legend and graphics must not overlap exposed copper or solder mask openings to prevent soldering defects"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 488, authority: 10}
+
+- id: bogatin.dfm.component_orientation.orthogonal
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: non_orthogonal_component_count
+    op: "=="
+    limit: 0
+    rationale: "Components must be oriented along orthogonal (or standard 45-degree) axes to maintain visual readability and pick-and-place efficiency"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 409, authority: 10}
+
+- id: bogatin.dfm.polarized_components.alignment
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: polarized_orientation_variance
+    op: "=="
+    limit: 0.0
+    rationale: "Polarized components (diodes, polarized capacitors, pin 1 on ICs) must share consistent orientation axes across the board"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 409, authority: 10}
+
+- id: bogatin.dfm.connector.edge_clearance
+  kind: constraint
+  basis: heuristic
+  domain: [dfm]
+  payload:
+    quantity: connector_edge_distance_mm
+    op: "<="
+    limit: 5.0
+    rationale: "External input/output connectors must be placed near the board edge for external accessibility and minimal cable protrusion"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 361, authority: 10}
+
+- id: bogatin.dfm.decoupling_cap.proximity
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity, dfm]
+  payload:
+    quantity: decoupling_cap_distance_to_ic_mm
+    op: "<="
+    limit: 5.0
+    rationale: "Decoupling capacitors must be placed within 5 mm of IC power pins to minimize loop inductance"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 326, authority: 10}
+
+- id: bogatin.emc.decoupling_loop_area
+  kind: constraint
+  basis: heuristic
+  domain: [emc, power_integrity]
+  payload:
+    quantity: decoupling_loop_area_mm2
+    op: "<="
+    limit: 20.0
+    rationale: "Power distribution decoupling current loop area should be minimized (<= 20 mm^2) to reduce magnetic flux emissions"
+  applicability: {}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 378, authority: 10}
+

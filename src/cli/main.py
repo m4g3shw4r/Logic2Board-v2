@@ -1085,6 +1085,41 @@ def cmd_fab_compare(args):
                 print(f"  - {v}")
 
 
+def cmd_review(args):
+    """Run deterministic board reviewer against a KiCad PCB layout."""
+    from pathlib import Path
+    from src.reviewer.kicad_adapter import board_from_kicad
+    from src.reviewer.report import generate_review_report
+
+    try:
+        board_path = path_policy(args.board, must_exist=True)
+    except Exception as e:
+        print(f"Error: Board file not found: {args.board}", file=sys.stderr)
+        sys.exit(2)
+
+    board = board_from_kicad(board_path)
+    report = generate_review_report(board, domain=getattr(args, "domain", "all"))
+
+    if getattr(args, "json", False):
+        print(report.model_dump_json(indent=2))
+    else:
+        print(f"BOARD REVIEW REPORT: {board_path.name}")
+        summary = report.board_summary
+        print(f"Metadata: {summary.get('footprint_count', summary.get('component_count', 0))} footprints, "
+              f"{summary.get('net_count', 0)} nets, "
+              f"{summary.get('track_count', 0)} tracks, "
+              f"{summary.get('via_count', 0)} vias")
+        print(f"Domain: {getattr(args, 'domain', 'all').upper()} | Overall Status: {report.status}")
+        print("-" * 60)
+        for res in report.results:
+            status_tag = f"[{res.verdict}]"
+            print(f"{status_tag:10} {res.fact_id}: {res.message}")
+            if res.citation:
+                print(f"           Citation: {res.citation}")
+        print("-" * 60)
+        print(f"Summary: {report.passed_count} PASSED, {report.failed_count} FAILED, {report.unknown_count} UNKNOWN")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logic2Board CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1324,6 +1359,13 @@ def main():
     p_propose.add_argument("--output", help="Output file")
     p_propose.add_argument("--history", help="History file")
     p_propose.set_defaults(func=cmd_propose)
+
+    # review
+    p_review = subparsers.add_parser("review", help="Run deterministic board reviewer against KiCad PCB layout")
+    p_review.add_argument("board", help="KiCad PCB file path")
+    p_review.add_argument("--domain", choices=["si", "emc", "power", "thermal", "dfm", "all"], default="all", help="Domain filter (default: all)")
+    p_review.add_argument("--json", action="store_true", help="Emit structured JSON review report")
+    p_review.set_defaults(func=cmd_review)
 
     args = parser.parse_args()
     

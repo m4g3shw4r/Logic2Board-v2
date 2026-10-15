@@ -42,13 +42,67 @@ class Via:
 
 
 @dataclass
+class Point2D:
+    x: float
+    y: float
+
+
+@dataclass
+class Line:
+    start: Point2D
+    end: Point2D
+    layer: str = "Edge.Cuts"
+
+
+@dataclass
+class Text:
+    text: str = ""
+    layer: str = "F.SilkS"
+    height_mm: float = 1.0
+    width_mm: float = 1.0
+    stroke_width_mm: float = 0.15
+    position_mm: tuple[float, float] = (0.0, 0.0)
+
+
+@dataclass
+class Pad:
+    number: str = ""
+    position_mm: tuple[float, float] = (0.0, 0.0)
+    size_mm: tuple[float, float] = (0.0, 0.0)
+    net_name: str | None = None
+    layers: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Component:
     ref: str
     value: str | None = None
     package_class: str | None = None   # mlcc_smt | leaded | sot223 | qfn | ...
     family: str | None = None
     position_mm: tuple[float, float] | None = None
+    rotation: float = 0.0
     pins: dict[str, tuple[float, float]] = field(default_factory=dict)
+    graphic_texts: list[Text] = field(default_factory=list)
+    pads: list[Pad] = field(default_factory=list)
+
+    @property
+    def reference(self) -> str:
+        return self.ref
+
+    @reference.setter
+    def reference(self, val: str) -> None:
+        self.ref = val
+
+    @property
+    def x(self) -> float:
+        return self.position_mm[0] if self.position_mm else 0.0
+
+    @property
+    def y(self) -> float:
+        return self.position_mm[1] if self.position_mm else 0.0
+
+
+Footprint = Component
 
 
 @dataclass
@@ -57,12 +111,22 @@ class Board:
     tracks: list[Track] = field(default_factory=list)
     vias: list[Via] = field(default_factory=list)
     components: list[Component] = field(default_factory=list)
+    edge_cuts: list[Line] = field(default_factory=list)
+    texts: list[Text] = field(default_factory=list)
     copper_oz: float = 1.0
     layer_count: int = 2
     epsilon_r: float = 4.4
     has_ground_plane: bool = False
     fab: str | None = None
     defaults_used: list[str] = field(default_factory=list)
+
+    @property
+    def footprints(self) -> list[Component]:
+        return self.components
+
+    @footprints.setter
+    def footprints(self, val: list[Component]) -> None:
+        self.components = val
 
     def tracks_of_net(self, net_name: str) -> list[Track]:
         return [t for t in self.tracks if t.net_name == net_name]

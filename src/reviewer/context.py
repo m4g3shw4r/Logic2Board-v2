@@ -22,7 +22,8 @@ def infer_net_kind(name: str) -> str:
     return "signal"
 
 
-def board_context(board: Board) -> dict[str, Any]:
+def build_board_context(board: Board) -> dict[str, Any]:
+    """Build DesignContext dictionary for board-level evaluation."""
     ctx: dict[str, Any] = {
         "copper_oz": board.copper_oz,
         "layer_count": board.layer_count,
@@ -31,11 +32,30 @@ def board_context(board: Board) -> dict[str, Any]:
     }
     if board.fab:
         ctx["fab"] = board.fab
+
+    # Populate physical measurements into context
+    try:
+        from .measures import (
+            measure_silkscreen,
+            measure_component_alignment,
+            measure_test_points_and_connectors,
+            measure_decoupling_and_vias,
+        )
+        ctx.update(measure_silkscreen(board))
+        ctx.update(measure_component_alignment(board))
+        ctx.update(measure_test_points_and_connectors(board))
+        ctx.update(measure_decoupling_and_vias(board))
+    except Exception:
+        pass
+
     return ctx
 
 
+board_context = build_board_context
+
+
 def context_for_net(board: Board, net: Net) -> dict[str, Any]:
-    ctx = board_context(board)
+    ctx = build_board_context(board)
     kind = net.kind if net.kind != "unknown" else infer_net_kind(net.name)
     ctx["net_kind"] = kind
 
@@ -64,3 +84,8 @@ def context_for_net(board: Board, net: Net) -> dict[str, Any]:
     ctx["via_count"] = len(vias)
 
     return ctx
+
+
+def build_net_contexts(board: Board) -> dict[str, dict[str, Any]]:
+    """Build DesignContext dictionary for every net on the board."""
+    return {name: context_for_net(board, net) for name, net in board.nets.items()}

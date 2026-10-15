@@ -1,29 +1,22 @@
-# Session Handoff — paused 2026-10-03, resume 2026-10-10
+# Session Handoff — Phase 13 Complete (2026-10-15)
 
 ## Where we are
 
-- **HEAD:** `79e3d15` — "Phase 12.1: Make the proposer real"
-- **Baseline before this commit:** `a890416`
-- **Tests:** 314 passing (Phase 11.3 baseline was 298)
-- **Working tree:** clean
-
-## What was just committed
-
-Phase 12.1 replaced the mocked Phase 12 proposer with real implementations:
-
-- `src/propose/engine.py` — `propose_designs()` now queries `PartAggregator`
-- `src/propose/simulate.py` — real PySpice behavioral netlists (LDO: DC sweep,
-  buck/boost: transient with load step)
-- `src/propose/rules.py` — extracts deduplicated rule sentences from
-  `data/knowledge.db` with book+page citations
-- `l2b propose --constrain` — constraints change the output (verified)
+- **Current State:** Phase 15 (Fab DB), Phase 12.4 (Hybrid KB & Ingestion), and Phase 13 (Deterministic Board Reviewer Expansion) successfully landed.
+- **Tests:** 465 passing (baseline was 448; 17 new tests in `tests/test_reviewer_expanded.py`)
+- **Key Deliverables Completed:**
+  - `src/reviewer/measures.py`: deterministic geometric measurers for silkscreen legibility/clearance, component orientation, test points/connectors, decoupling cap proximity/loop area, and unconnected via counts.
+  - `src/reviewer/kicad_adapter.py`: full geometric projection from KiCad PCB files into reviewer IR, including outline edge cuts, footprint rotations, pads, and silkscreen text elements.
+  - `src/reviewer/context.py`: `build_board_context` and `build_net_contexts` populating physical measurements into evaluation context.
+  - `books/_facts_seed.yaml`: 125 formal constraint and formula facts backed by strict literature citations.
+  - `src/cli/main.py`: `l2b review <board.kicad_pcb>` CLI command with `--domain <si|emc|power|thermal|dfm|all>` and `--json` formatting.
+  - `src/reviewer/report.py`: structured review report generation with pass/fail/unknown counts, verdict citations, and JSON serialization.
 
 ## Verified working (live)
 
-- `l2b propose --vin 5 --vout 3.3 --iout 0.5` → 2 proposals,
-  real LCSC parts (MC34063 $0.1049, TPS54302DDCR $0.3029)
-- `--constrain jlcpcb_basic_only=true` → narrows to 1 proposal
-- `--constrain max_cost_per_unit=0.001` → exit 1, SpecInfeasibleError
+- `l2b review tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb` → Evaluates 21 constraints: 16 PASSED, 5 FAILED, 0 UNKNOWN
+- `l2b review tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb --domain dfm` → 16 PASSED, 4 FAILED, 0 UNKNOWN
+- `l2b review tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb --json` → Valid JSON payload with full verdict and citation details
 
 ## Known issues (Phase 12.2 target list)
 

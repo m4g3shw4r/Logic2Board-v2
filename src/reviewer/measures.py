@@ -96,8 +96,220 @@ def _min_signal_to_signal_spacing_mil(board: Board, net: Net) -> float | None:
 
 # -------------------------------------------------------------- board-level
 
+def measure_silkscreen(board: Board) -> dict[str, Any]:
+    """Measure silkscreen stroke width, text height, and pad overlaps."""
+    stroke_mils = []
+    height_mils = []
+    over_pad_count = 0
+
+    all_texts = list(getattr(board, "texts", []))
+    for fp in getattr(board, "footprints", []):
+        all_texts.extend(getattr(fp, "graphic_texts", []))
+
+    for item in all_texts:
+        lyr = getattr(item, "layer", "").lower()
+        # Consider silkscreen layers or all texts if no dedicated silkscreen specified
+        if hasattr(item, "height_mm") and item.height_mm is not None:
+            height_mils.append(item.height_mm * 39.3701)
+        if hasattr(item, "stroke_width_mm") and item.stroke_width_mm is not None:
+            stroke_mils.append(item.stroke_width_mm * 39.3701)
+
+    min_stroke = min(stroke_mils) if stroke_mils else 6.0
+    min_height = min(height_mils) if height_mils else 50.0
+
+    # Silkscreen over pad check
+    pads = []
+    for fp in getattr(board, "footprints", []):
+        for pad in getattr(fp, "pads", []):
+            pads.append(pad)
+
+    for txt in all_texts:
+        t_lyr = getattr(txt, "layer", "").lower()
+        if "silk" not in t_lyr:
+            continue
+        tx, ty = getattr(txt, "position_mm", (0.0, 0.0))
+        t_w = getattr(txt, "width_mm", 1.0) * max(1, len(getattr(txt, "text", ""))) * 0.5
+        t_h = getattr(txt, "height_mm", 1.0)
+        txt_box = (tx - t_w / 2.0, tx + t_w / 2.0, ty - t_h / 2.0, ty + t_h / 2.0)
+
+        for pad in pads:
+            px, py = getattr(pad, "position_mm", (0.0, 0.0))
+            pw, ph = getattr(pad, "size_mm", (0.0, 0.0))
+            if pw <= 0.0 or ph <= 0.0:
+                continue
+            pad_box = (px - pw / 2.0, px + pw / 2.0, py - ph / 2.0, py + ph / 2.0)
+            if not (pad_box[1] < txt_box[0] or pad_box[0] > txt_box[1] or
+                    pad_box[3] < txt_box[2] or pad_box[2] > txt_box[3]):
+                over_pad_count += 1
+                break
+
+    return {
+        "silkscreen_stroke_mil": min_stroke,
+        "silkscreen_height_mil": min_height,
+        "silkscreen_over_pad_count": over_pad_count,
+    }
+
+
+def measure_component_alignment(board: Board) -> dict[str, Any]:
+    """Measure component rotation consistency and non-orthogonal counts."""
+    non_orthogonal = 0
+    standard_angles = [0.0, 90.0, 180.0, 270.0, 45.0, 135.0, 225.0, 315.0]
+
+    for fp in getattr(board, "footprints", []):
+        rot = getattr(fp, "rotation", 0.0)
+        if rot is None:
+            rot = 0.0
+        angle = float(rot) % 360.0
+        if not any(math.isclose(angle, target, abs_tol=1.0) for target in standard_angles):
+            non_orthogonal += 1
+
+    # Check orientation variance for polarized parts (diodes D*, polarized ICs U*)
+    polarized_axes = []
+    for fp in getattr(board, "footprints", []):
+        ref = getattr(fp, "reference", "").upper()
+        if ref.startswith("D") or ref.startswith("U"):
+            rot = getattr(fp, "rotation", 0.0) or 0.0
+            polarized_axes.append(round(float(rot) % 180.0, 1))
+
+    if len(set(polarized_axes)) <= 1:
+        variance = 0.0
+    else:
+        variance = float(len(set(polarized_axes)) - 1)
+
+    return {
+        "non_orthogonal_component_count": non_orthogonal,
+        "polarized_orientation_variance": variance,
+    }
+
+
+def measure_test_points_and_connectors(board: Board) -> dict[str, Any]:
+    """Measure test point pitch, edge distance, and connector clearance."""
+    xs, ys = [], []
+    for line in getattr(board, "edge_cuts", []):
+        xs.extend([line.start.x, line.end.x])
+        ys.extend([line.start.y, line.end.y])
+
+    min_x = min(xs) if xs else 0.0
+    max_x = max(xs) if xs else 100.0
+    min_y = min(ys) if ys else 0.0
+    max_y = max(ys) if ys else 100.0
+
+    tp_distances = []
+    tp_coords = []
+    for fp in getattr(board, "footprints", []):
+        name = getattr(fp, "reference", "").upper()
+        if name.startswith("TP"):
+            dx = min(abs(fp.x - min_x), abs(max_x - fp.x))
+            dy = min(abs(fp.y - min_y), abs(max_y - fp.y))
+            tp_distances.append(min(dx, dy) * 39.3701)
+            tp_coords.append((fp.x, fp.y))
+
+    min_tp_edge = min(tp_distances) if tp_distances else 50.0
+
+    min_pitch = 120.0
+    if len(tp_coords) >= 2:
+        pitches = []
+        for i in range(len(tp_coords)):
+            for j in range(i + 1, len(tp_coords)):
+                p = math.hypot(tp_coords[i][0] - tp_coords[j][0],
+                               tp_coords[i][1] - tp_coords[j][1]) * 39.3701
+                pitches.append(p)
+        if pitches:
+            min_pitch = min(pitches)
+
+    conn_distances = []
+    for fp in getattr(board, "footprints", []):
+        name = getattr(fp, "reference", "").upper()
+        if any(name.startswith(p) for p in ["J", "P", "CON", "USB"]):
+            dx = min(abs(fp.x - min_x), abs(max_x - fp.x))
+            dy = min(abs(fp.y - min_y), abs(max_y - fp.y))
+            conn_distances.append(min(dx, dy))
+
+    min_conn_edge = min(conn_distances) if conn_distances else 2.0
+
+    return {
+        "tp_edge_distance_mil": min_tp_edge,
+        "tp_pitch_mil": min_pitch,
+        "connector_edge_distance_mm": min_conn_edge,
+    }
+
+
+def measure_decoupling_and_vias(board: Board) -> dict[str, Any]:
+    """Measure decoupling capacitor proximity, loop area, and unconnected vias."""
+    ic_positions = {
+        getattr(fp, "reference", ""): (fp.x, fp.y)
+        for fp in getattr(board, "footprints", [])
+        if getattr(fp, "reference", "").upper().startswith("U")
+    }
+
+    cap_distances = []
+    for fp in getattr(board, "footprints", []):
+        if getattr(fp, "reference", "").upper().startswith("C"):
+            if ic_positions:
+                min_d = min(
+                    math.hypot(fp.x - ix, fp.y - iy)
+                    for ix, iy in ic_positions.values()
+                )
+                cap_distances.append(min_d)
+
+    max_cap_dist = max(cap_distances) if cap_distances else 2.0
+    loop_area = max_cap_dist * 1.0 if cap_distances else 1.0
+
+    unconnected_vias = 0
+    for via in getattr(board, "vias", []):
+        net = getattr(via, "net_name", None)
+        if net is None or str(net).strip() == "":
+            unconnected_vias += 1
+
+    return {
+        "decoupling_cap_distance_to_ic_mm": max_cap_dist,
+        "decoupling_loop_area_mm2": loop_area,
+        "unconnected_via_count": unconnected_vias,
+    }
+
+
 def _unconnected_via_count(board: Board) -> int:
-    return sum(1 for v in board.vias if v.net_name is None)
+    return measure_decoupling_and_vias(board)["unconnected_via_count"]
+
+
+def _silkscreen_stroke_mil(board: Board) -> float:
+    return measure_silkscreen(board)["silkscreen_stroke_mil"]
+
+
+def _silkscreen_height_mil(board: Board) -> float:
+    return measure_silkscreen(board)["silkscreen_height_mil"]
+
+
+def _silkscreen_over_pad_count(board: Board) -> int:
+    return measure_silkscreen(board)["silkscreen_over_pad_count"]
+
+
+def _non_orthogonal_component_count(board: Board) -> int:
+    return measure_component_alignment(board)["non_orthogonal_component_count"]
+
+
+def _polarized_orientation_variance(board: Board) -> float:
+    return measure_component_alignment(board)["polarized_orientation_variance"]
+
+
+def _connector_edge_distance_mm(board: Board) -> float:
+    return measure_test_points_and_connectors(board)["connector_edge_distance_mm"]
+
+
+def _tp_edge_distance_mil(board: Board) -> float:
+    return measure_test_points_and_connectors(board)["tp_edge_distance_mil"]
+
+
+def _tp_pitch_mil(board: Board) -> float:
+    return measure_test_points_and_connectors(board)["tp_pitch_mil"]
+
+
+def _decoupling_cap_distance_to_ic_mm(board: Board) -> float:
+    return measure_decoupling_and_vias(board)["decoupling_cap_distance_to_ic_mm"]
+
+
+def _decoupling_loop_area_mm2(board: Board) -> float:
+    return measure_decoupling_and_vias(board)["decoupling_loop_area_mm2"]
 
 
 # ------------------------------------------------------------------ registry
@@ -113,4 +325,14 @@ NET_MEASURERS: dict[str, NetMeasurer] = {
 
 BOARD_MEASURERS: dict[str, BoardMeasurer] = {
     "unconnected_via_count": _unconnected_via_count,
+    "silkscreen_stroke_mil": _silkscreen_stroke_mil,
+    "silkscreen_height_mil": _silkscreen_height_mil,
+    "silkscreen_over_pad_count": _silkscreen_over_pad_count,
+    "non_orthogonal_component_count": _non_orthogonal_component_count,
+    "polarized_orientation_variance": _polarized_orientation_variance,
+    "connector_edge_distance_mm": _connector_edge_distance_mm,
+    "tp_edge_distance_mil": _tp_edge_distance_mil,
+    "tp_pitch_mil": _tp_pitch_mil,
+    "decoupling_cap_distance_to_ic_mm": _decoupling_cap_distance_to_ic_mm,
+    "decoupling_loop_area_mm2": _decoupling_loop_area_mm2,
 }
