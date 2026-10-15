@@ -903,7 +903,11 @@ def cmd_propose(args):
             no_simulate=args.no_simulate,
             no_rules=args.no_rules,
             no_adversarial=args.no_adversarial,
-            history_file=args.history
+            history_file=args.history,
+            target_fab=getattr(args, "fab", None),
+            max_cost=getattr(args, "max_cost", None),
+            max_lead_days=getattr(args, "max_lead_days", None),
+            board_size=getattr(args, "board_size", None),
         )
     except SpecAmbiguousError as e:
         print(f"SpecAmbiguousError: {e}", file=sys.stderr)
@@ -938,6 +942,14 @@ def cmd_propose(args):
         print(f"Rationale:\n{p.rationale}")
         print(f"Data source: live LCSC/Digi-Key/Octopart ({candidate_count} candidates)")
         print(f"Primary IC: {p.primary_ic_mpn} (${p.primary_ic_price}) Basic: {p.primary_ic_is_basic}")
+        if p.target_fab:
+            print(f"Target fab: {p.target_fab}")
+            if p.fab_cost_usd is not None:
+                print(f"Fab cost: ${p.fab_cost_usd:.2f} (5 pcs)")
+            if p.fab_lead_time_days is not None:
+                print(f"Fab turnaround: {p.fab_lead_time_days:.1f} days")
+            if p.fab_violations:
+                print(f"Fab violations: {', '.join(p.fab_violations)}")
         if p.adversarial_warnings:
             print("Adversarial review:")
             for w in p.adversarial_warnings:
@@ -961,9 +973,107 @@ def cmd_propose(args):
             deferred.append("simulate")
         if any(r.status == "DEFERRED" for r in p.rule_checks):
             deferred.append("rules")
-        if deferred:
-            print(f"Deferred subsystems: {', '.join(deferred)}")
-        print()
+def cmd_fabs(args):
+    from src.fabs.db import list_fabs, load_fab
+    fab_names = list_fabs()
+    if getattr(args, "json", False):
+        fabs_data = [load_fab(name).model_dump(mode="json") for name in fab_names]
+        _print_json(fabs_data)
+        return
+
+    print("KNOWN PCB MANUFACTURERS:")
+    for name in fab_names:
+        fab = load_fab(name)
+        layers_str = ", ".join(str(l) for l in fab.layers)
+        assm = "yes" if fab.assembly.supported else "no"
+        print(f"- {fab.name:<18} (id: {name:<10}) | Layers: [{layers_str}] | Assembly: {assm} | Turnaround: {fab.lead_time.base_days}d")
+
+
+def cmd_fab_show(args):
+    from src.fabs.db import load_fab
+    try:
+        fab = load_fab(args.fab_name)
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    print(json.dumps(fab.model_dump(mode="json"), indent=2))
+
+
+def cmd_fab_check(args):
+    from src.fabs.checker import validate_board_against_fab
+    from src.fabs.db import load_fab
+    try:
+        target_path = path_policy(args.pcb_path, must_exist=True)
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        fab = load_fab(args.fab)
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    res = validate_board_against_fab(target_path, fab)
+    if getattr(args, "json", False):
+        _print_json(res)
+        sys.exit(0 if res.passed else 1)
+
+    stats = res.board_stats
+    status_str = "PASS" if res.passed else "FAIL"
+    print(f"FAB VERIFICATION: {res.fab_name} [{status_str}]")
+    print(f"Board file: {target_path.name}")
+    print(f"Dimensions: {stats.get('width_mm', 0):.1f} x {stats.get('height_mm', 0):.1f} mm ({stats.get('area_cm2', 0):.1f} cm²)")
+    print(f"Layer count: {stats.get('layer_count', 0)}")
+    if stats.get('min_trace_mm') is not None:
+        print(f"Min trace width: {stats.get('min_trace_mm'):.3f} mm (fab min: {fab.trace_space.min_trace_mm:.3f} mm)")
+    if stats.get('min_drill_mm') is not None:
+        print(f"Min drill size: {stats.get('min_drill_mm'):.3f} mm (fab min: {fab.drill.min_drill_mm:.3f} mm)")
+    if stats.get('min_annular_ring_mm') is not None:
+        print(f"Min annular ring: {stats.get('min_annular_ring_mm'):.3f} mm (fab min: {fab.drill.min_annular_ring_mm:.3f} mm)")
+    print(f"Estimated Cost: ${res.cost_usd:.2f} (5 pcs)")
+    print(f"Estimated Lead Time: {res.lead_time_days:.1f} days")
+
+    if res.violations:
+        print(f"\nViolations ({len(res.violations)}):")
+        for v in res.violations:
+            print(f"  [FAIL] {v}")
+
+    if res.warnings:
+        print(f"\nWarnings ({len(res.warnings)}):")
+        for w in res.warnings:
+            print(f"  [WARN] {w}")
+
+    if not res.passed:
+        sys.exit(1)
+
+
+def cmd_fab_compare(args):
+    from src.fabs.compare import compare_fabs
+    try:
+        target_path = path_policy(args.pcb_path, must_exist=True)
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    results = compare_fabs(target_path)
+    if getattr(args, "json", False):
+        _print_json(results)
+        return
+
+    print(f"FAB COMPARISON for {target_path.name}:")
+    print(f"{'Manufacturer':<18} {'Status':<8} {'Cost (USD)':<12} {'Lead Time':<12} {'Violations'}")
+    print("-" * 65)
+    for r in results:
+        status_str = "PASS" if r.passed else "FAIL"
+        cost_str = f"${r.cost_usd:.2f}"
+        lead_str = f"{r.lead_time_days:.1f} days"
+        viol_str = f"{len(r.violations)} violations" if r.violations else "None"
+        print(f"{r.fab_name:<18} {status_str:<8} {cost_str:<12} {lead_str:<12} {viol_str}")
+        if r.violations:
+            for v in r.violations:
+                print(f"  - {v}")
 
 
 def main():
@@ -1160,6 +1270,29 @@ def main():
 
 
     
+    # fabs
+    p_fabs = subparsers.add_parser("fabs", help="List known PCB manufacturers")
+    p_fabs.add_argument("--json", action="store_true", help="JSON output")
+    p_fabs.set_defaults(func=cmd_fabs)
+
+    # fab-show
+    p_fab_show = subparsers.add_parser("fab-show", help="Display capabilities of a PCB manufacturer")
+    p_fab_show.add_argument("fab_name", help="Manufacturer identifier (e.g. jlcpcb, pcbway)")
+    p_fab_show.set_defaults(func=cmd_fab_show)
+
+    # fab-check
+    p_fab_check = subparsers.add_parser("fab-check", help="Validate board against fab capabilities")
+    p_fab_check.add_argument("pcb_path", help="KiCad PCB file path")
+    p_fab_check.add_argument("--fab", required=True, help="Target manufacturer identifier")
+    p_fab_check.add_argument("--json", action="store_true", help="JSON output")
+    p_fab_check.set_defaults(func=cmd_fab_check)
+
+    # fab-compare
+    p_fab_compare = subparsers.add_parser("fab-compare", help="Compare cost and turnaround across all fabs")
+    p_fab_compare.add_argument("pcb_path", help="KiCad PCB file path")
+    p_fab_compare.add_argument("--json", action="store_true", help="JSON output")
+    p_fab_compare.set_defaults(func=cmd_fab_compare)
+
     # propose
     p_propose = subparsers.add_parser("propose", help="Propose design alternatives")
     p_propose.add_argument("--vin", type=float, required=True, help="Input voltage")
@@ -1171,6 +1304,10 @@ def main():
     p_propose.add_argument("--ambient", type=float, default=25.0)
     p_propose.add_argument("--constrain", action="append", help="Constraints (KEY=VALUE)")
     p_propose.add_argument("--pareto-top", type=int, default=3)
+    p_propose.add_argument("--fab", help="Target PCB manufacturer")
+    p_propose.add_argument("--max-cost", type=float, help="Maximum budget in USD")
+    p_propose.add_argument("--max-lead-days", type=float, help="Maximum lead time in days")
+    p_propose.add_argument("--board-size", help="Board dimensions in mm (e.g. 50x50)")
     p_propose.add_argument("--no-simulate", action="store_true")
     p_propose.add_argument("--no-rules", action="store_true")
     p_propose.add_argument("--no-adversarial", action="store_true")

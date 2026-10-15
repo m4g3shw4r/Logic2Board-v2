@@ -46,6 +46,10 @@ class DesignProposal(BaseModel):
     simulation_verified: bool = True
     simulation_source: str | None = None
     notes: list[str] = Field(default_factory=list)
+    target_fab: str | None = None
+    fab_violations: list[str] = Field(default_factory=list)
+    fab_cost_usd: float | None = None
+    fab_lead_time_days: float | None = None
 
 class DesignSpec(BaseModel):
     vin_min: float

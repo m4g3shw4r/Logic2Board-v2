@@ -33,7 +33,11 @@ def propose_designs(
     no_simulate: bool = False,
     no_rules: bool = False,
     no_adversarial: bool = False,
-    history_file: str = None
+    history_file: str = None,
+    target_fab: str = None,
+    max_cost: float = None,
+    max_lead_days: float = None,
+    board_size: str = None,
 ) -> dict:
     topology, rationale = select_topology(spec)
     
@@ -165,6 +169,31 @@ def propose_designs(
 
     proposals = generate_pareto_frontier(spec, candidates, top_n)
 
+    # Resolve fab constraints if provided
+    if target_fab is None and constraints and "fab" in constraints:
+        target_fab = constraints["fab"]
+    if max_cost is None and constraints and "max_cost" in constraints:
+        max_cost = float(constraints["max_cost"])
+    if max_lead_days is None and constraints and "max_lead_days" in constraints:
+        max_lead_days = float(constraints["max_lead_days"])
+    if board_size is None and constraints and "board_size" in constraints:
+        board_size = constraints["board_size"]
+
+    fab_obj = None
+    board_area_cm2 = 25.0
+    bw, bh = 50.0, 50.0
+    if target_fab:
+        from src.fabs.db import load_fab
+        fab_obj = load_fab(target_fab)
+        if board_size:
+            parts = board_size.lower().replace("mm", "").split("x")
+            if len(parts) == 2:
+                try:
+                    bw, bh = float(parts[0]), float(parts[1])
+                except ValueError:
+                    pass
+        board_area_cm2 = round((bw * bh) / 100.0, 2)
+
     for p in proposals:
         p.topology = topology
         p.rationale = rationale
@@ -178,6 +207,41 @@ def propose_designs(
             extract_and_check_rules(p)
         if not no_simulate:
             verify_proposal(p, spec)
+
+        if fab_obj:
+            p.target_fab = fab_obj.name
+            violations = []
+            proposal_layers = 2
+            fab_cost = fab_obj.calculate_cost(layers=proposal_layers, area_cm2=board_area_cm2, qty=5)
+            fab_lead = fab_obj.calculate_lead_time(layers=proposal_layers)
+            p.fab_cost_usd = fab_cost
+            p.fab_lead_time_days = fab_lead
+
+            if proposal_layers not in fab_obj.layers:
+                violations.append(f"Proposal layer count ({proposal_layers}) not supported by {fab_obj.name}")
+
+            if fab_obj.panelization.max_panel_size_mm and len(fab_obj.panelization.max_panel_size_mm) == 2:
+                max_w, max_h = fab_obj.panelization.max_panel_size_mm
+                if (bw > max_w and bw > max_h) or (bh > max_w and bh > max_h):
+                    violations.append(f"Board dimensions ({bw:.1f}x{bh:.1f}mm) exceed {fab_obj.name} max size ({max_w}x{max_h}mm)")
+
+            total_cost = fab_cost + p.primary_ic_price + sum(e.unit_price or 0.0 for e in p.externals)
+            if max_cost is not None and (total_cost > max_cost or fab_cost > max_cost):
+                violations.append(f"Cost (${total_cost:.2f}) exceeds budget (${max_cost:.2f})")
+
+            if max_lead_days is not None and fab_lead > max_lead_days:
+                violations.append(f"Lead time ({fab_lead:.1f} days) exceeds deadline ({max_lead_days:.1f} days)")
+
+            p.fab_violations = violations
+
+    if fab_obj:
+        valid_proposals = [p for p in proposals if len(p.fab_violations) == 0]
+        if not valid_proposals:
+            violation_details = "; ".join(f"{p.primary_ic_mpn}: {', '.join(p.fab_violations)}" for p in proposals)
+            raise SpecInfeasibleError(
+                f"No proposals meet the manufacturer/budget/deadline constraints for {fab_obj.name}: {violation_details}"
+            )
+        proposals = valid_proposals
 
     diff = None
     if history_file:

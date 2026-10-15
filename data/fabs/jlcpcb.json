@@ -1,0 +1,128 @@
+{
+  "name": "JLCPCB",
+  "url": "https://jlcpcb.com",
+  "source_urls": [
+    "https://jlcpcb.com/capabilities/pcb-capabilities",
+    "https://jlcpcb.com/capabilities/smt-capabilities"
+  ],
+  "captured_date": "2026-10-15",
+  "notes": "Standard prototyping capabilities for 1, 2, 4, and 6 layer boards with SMT assembly options.",
+  "layers": [1, 2, 4, 6],
+  "stackups": [
+    {
+      "name": "Standard 1-Layer 1.6mm",
+      "layers": 1,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.0,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": false
+    },
+    {
+      "name": "Standard 2-Layer 1.6mm",
+      "layers": 2,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.0,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": false
+    },
+    {
+      "name": "JLC04161H-7628",
+      "layers": 4,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": true
+    },
+    {
+      "name": "JLC06161H-7628",
+      "layers": 6,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": true
+    }
+  ],
+  "trace_space": {
+    "min_trace_mm": 0.127,
+    "min_space_mm": 0.127,
+    "by_copper_oz": {
+      "1": {
+        "min_trace_mm": 0.127,
+        "min_space_mm": 0.127
+      },
+      "2": {
+        "min_trace_mm": 0.152,
+        "min_space_mm": 0.152
+      }
+    }
+  },
+  "drill": {
+    "min_drill_mm": 0.3,
+    "min_annular_ring_mm": 0.13,
+    "pth_to_copper_mm": 0.254
+  },
+  "silkscreen": {
+    "min_text_height_mm": 0.8,
+    "min_text_width_mm": 0.15,
+    "min_clearance_mm": 0.15,
+    "colors": ["white", "black"]
+  },
+  "soldermask": {
+    "min_bridge_mm": 0.1,
+    "min_expansion_mm": 0.05,
+    "colors": ["green", "red", "yellow", "blue", "white", "black", "purple"]
+  },
+  "surface_finish": [
+    "HASL",
+    "LeadFree HASL",
+    "ENIG"
+  ],
+  "assembly": {
+    "supported": true,
+    "sides": ["top", "bottom"],
+    "min_component_size": "0402",
+    "placement_accuracy_mm": 0.03,
+    "min_pitch_mm": 0.35,
+    "sourcing": ["turnkey", "consigned"]
+  },
+  "panelization": {
+    "v_cut": true,
+    "mouse_bites": true,
+    "tooling_strips": true,
+    "min_panel_size_mm": [70.0, 70.0],
+    "max_panel_size_mm": [400.0, 500.0]
+  },
+  "cost_model": {
+    "base_cost_usd": 2.0,
+    "cost_per_layer": 4.0,
+    "cost_per_area_cm2": 0.04,
+    "nre_usd": 0.0
+  },
+  "lead_time": {
+    "base_days": 3,
+    "days_per_layer": 0.5,
+    "rush_multiplier": 0.5
+  },
+  "provenance": {
+    "name": "manual",
+    "url": "manual",
+    "source_urls": "manual",
+    "captured_date": "manual",
+    "notes": "manual",
+    "layers": "scraped",
+    "stackups": "scraped",
+    "trace_space": "scraped",
+    "drill": "scraped",
+    "silkscreen": "scraped",
+    "soldermask": "scraped",
+    "surface_finish": "scraped",
+    "assembly": "scraped",
+    "panelization": "scraped",
+    "cost_model": "estimate",
+    "lead_time": "estimate"
+  }
+}

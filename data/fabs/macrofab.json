@@ -1,0 +1,119 @@
+{
+  "name": "MacroFab",
+  "url": "https://macrofab.com",
+  "source_urls": [
+    "https://macrofab.com/capabilities/pcb-specifications/",
+    "https://macrofab.com/capabilities/pcb-assembly/"
+  ],
+  "captured_date": "2026-10-15",
+  "notes": "North American digital manufacturing platform for PCB fabrication and turnkey assembly.",
+  "layers": [2, 4, 6, 8],
+  "stackups": [
+    {
+      "name": "Standard 2-Layer 1.6mm",
+      "layers": 2,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.0,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": false
+    },
+    {
+      "name": "Standard 4-Layer 1.6mm",
+      "layers": 4,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": true
+    },
+    {
+      "name": "Standard 6-Layer 1.6mm",
+      "layers": 6,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR-4",
+      "impedance_controlled": true
+    }
+  ],
+  "trace_space": {
+    "min_trace_mm": 0.127,
+    "min_space_mm": 0.127,
+    "by_copper_oz": {
+      "1": {
+        "min_trace_mm": 0.127,
+        "min_space_mm": 0.127
+      },
+      "2": {
+        "min_trace_mm": 0.178,
+        "min_space_mm": 0.178
+      }
+    }
+  },
+  "drill": {
+    "min_drill_mm": 0.254,
+    "min_annular_ring_mm": 0.15,
+    "pth_to_copper_mm": 0.254
+  },
+  "silkscreen": {
+    "min_text_height_mm": 0.8,
+    "min_text_width_mm": 0.15,
+    "min_clearance_mm": 0.15,
+    "colors": ["white", "black"]
+  },
+  "soldermask": {
+    "min_bridge_mm": 0.1,
+    "min_expansion_mm": 0.05,
+    "colors": ["green", "blue", "red", "black", "white"]
+  },
+  "surface_finish": [
+    "LeadFree HASL",
+    "ENIG",
+    "Immersion Silver"
+  ],
+  "assembly": {
+    "supported": true,
+    "sides": ["top", "bottom"],
+    "min_component_size": "0201",
+    "placement_accuracy_mm": 0.03,
+    "min_pitch_mm": 0.35,
+    "sourcing": ["turnkey", "consigned"]
+  },
+  "panelization": {
+    "v_cut": true,
+    "mouse_bites": true,
+    "tooling_strips": true,
+    "min_panel_size_mm": [50.0, 50.0],
+    "max_panel_size_mm": [450.0, 450.0]
+  },
+  "cost_model": {
+    "base_cost_usd": 25.0,
+    "cost_per_layer": 12.0,
+    "cost_per_area_cm2": 0.18,
+    "nre_usd": 15.0
+  },
+  "lead_time": {
+    "base_days": 10,
+    "days_per_layer": 1.0,
+    "rush_multiplier": 0.5
+  },
+  "provenance": {
+    "name": "manual",
+    "url": "manual",
+    "source_urls": "manual",
+    "captured_date": "manual",
+    "notes": "manual",
+    "layers": "scraped",
+    "stackups": "scraped",
+    "trace_space": "scraped",
+    "drill": "scraped",
+    "silkscreen": "scraped",
+    "soldermask": "scraped",
+    "surface_finish": "scraped",
+    "assembly": "scraped",
+    "panelization": "scraped",
+    "cost_model": "estimate",
+    "lead_time": "estimate"
+  }
+}

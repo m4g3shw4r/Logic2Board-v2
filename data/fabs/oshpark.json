@@ -1,0 +1,114 @@
+{
+  "name": "OSHPark",
+  "url": "https://oshpark.com",
+  "source_urls": [
+    "https://docs.oshpark.com/services/two-layer/",
+    "https://docs.oshpark.com/services/four-layer/",
+    "https://docs.oshpark.com/services/six-layer/"
+  ],
+  "captured_date": "2026-10-15",
+  "notes": "Community panelized PCB fabrication in USA. Signature purple soldermask and ENIG finish on all boards. Bare PCB only.",
+  "layers": [2, 4, 6],
+  "stackups": [
+    {
+      "name": "Standard 2-Layer 1.6mm",
+      "layers": 2,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.0,
+      "dielectric_material": "FR408",
+      "impedance_controlled": false
+    },
+    {
+      "name": "Standard 4-Layer 1.6mm",
+      "layers": 4,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR408",
+      "impedance_controlled": true
+    },
+    {
+      "name": "Standard 6-Layer 1.6mm",
+      "layers": 6,
+      "thickness_mm": 1.6,
+      "copper_outer_oz": 1.0,
+      "copper_inner_oz": 0.5,
+      "dielectric_material": "FR408",
+      "impedance_controlled": true
+    }
+  ],
+  "trace_space": {
+    "min_trace_mm": 0.1524,
+    "min_space_mm": 0.1524,
+    "by_copper_oz": {
+      "1": {
+        "min_trace_mm": 0.1524,
+        "min_space_mm": 0.1524
+      }
+    }
+  },
+  "drill": {
+    "min_drill_mm": 0.254,
+    "min_annular_ring_mm": 0.127,
+    "pth_to_copper_mm": 0.254
+  },
+  "silkscreen": {
+    "min_text_height_mm": 1.0,
+    "min_text_width_mm": 0.127,
+    "min_clearance_mm": 0.127,
+    "colors": ["white"]
+  },
+  "soldermask": {
+    "min_bridge_mm": 0.1,
+    "min_expansion_mm": 0.05,
+    "colors": ["purple"]
+  },
+  "surface_finish": [
+    "ENIG"
+  ],
+  "assembly": {
+    "supported": false,
+    "sides": [],
+    "min_component_size": "UNKNOWN",
+    "placement_accuracy_mm": null,
+    "min_pitch_mm": null,
+    "sourcing": []
+  },
+  "panelization": {
+    "v_cut": false,
+    "mouse_bites": true,
+    "tooling_strips": false,
+    "min_panel_size_mm": [6.35, 6.35],
+    "max_panel_size_mm": [400.0, 400.0]
+  },
+  "cost_model": {
+    "base_cost_usd": 5.0,
+    "cost_per_layer": 2.5,
+    "cost_per_area_cm2": 0.155,
+    "nre_usd": 0.0
+  },
+  "lead_time": {
+    "base_days": 12,
+    "days_per_layer": 1.0,
+    "rush_multiplier": 0.5
+  },
+  "provenance": {
+    "name": "manual",
+    "url": "manual",
+    "source_urls": "manual",
+    "captured_date": "manual",
+    "notes": "manual",
+    "layers": "scraped",
+    "stackups": "scraped",
+    "trace_space": "scraped",
+    "drill": "scraped",
+    "silkscreen": "scraped",
+    "soldermask": "scraped",
+    "surface_finish": "scraped",
+    "assembly": "manual",
+    "panelization": "scraped",
+    "cost_model": "estimate",
+    "lead_time": "estimate"
+  }
+}

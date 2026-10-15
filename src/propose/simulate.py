@@ -33,7 +33,7 @@ def check_ngspice_available() -> tuple[bool, str]:
     return _ngspice_ok, _ngspice_error_msg
 
 
-def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec):
+def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_Ohm, u_um, u_uF, u_A
     import numpy as np
@@ -67,6 +67,9 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec):
     dev = np.abs(vouts - vout_target) / vout_target
     max_dev = float(np.max(dev))
 
+    if spice_debug:
+        print(f"[SPICE DEBUG] LDO DC sweep: 0 to {i_max:.2f}A, max dev: {max_dev*100:.2f}%")
+
     if max_dev > 0.02:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
@@ -78,7 +81,7 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec):
         proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout regulation within {max_dev*100:.2f}% (limit: 2%) across 0 to {i_max:.2f}A load")]
 
 
-def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3):
+def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -269,7 +272,7 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
 
     try:
         if proposal.topology == "ldo":
-            _simulate_ldo(proposal, spec)
+            _simulate_ldo(proposal, spec, spice_debug=spice_debug)
         elif proposal.topology == "buck":
             _simulate_buck(proposal, spec, fsw=fsw, spice_debug=spice_debug)
         elif proposal.topology == "boost":
