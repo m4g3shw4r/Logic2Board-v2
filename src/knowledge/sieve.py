@@ -58,7 +58,16 @@ _NOISE_TEXT_START_PATTERNS = [
 _ANSWER_KEY_PATTERNS = [
     r"^\s*\d+\.\d+\s+this\s+is\s+a\s+design\s+problem\b",
     r"^\s*\d+\.\d+\s+(?:answer|solution)\b",
-    r"\banswers\s+to\s+(?:selected\s+)?problems\b",
+    r"\banswers\s+to\s+(?:selected\s+|odd-numbered\s+)?problems\b",
+    r"\bthis\s+is\s+a\s+design\s+problem\s+with\s+multiple\s+answers\b",
+]
+
+_SPICE_PATTERNS = [
+    r"\bfreq\s+im\(v_print",
+    r"\bvm\(\$n_",
+    r"\bfile=meastdr\b",
+    r"\*\*\*\*\s+transient\s+analysis\b",
+    r"\*\*\*\*\s+ac\s+analysis\b",
 ]
 
 _CODE_LISTING_PATTERNS = [
@@ -152,6 +161,23 @@ def is_noise_chunk(text: str, section_title: str = "") -> bool:
     for pat in _CODE_LISTING_PATTERNS:
         if re.search(pat, text_lower, re.IGNORECASE):
             return True
+
+    # Check SPICE/PSpice/QUCS simulation printouts
+    for pat in _SPICE_PATTERNS:
+        if re.search(pat, text_lower):
+            return True
+
+    # Check multi-line alphabetical index lists (3+ consecutive lines)
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    idx_pat = re.compile(r"^[A-Z][A-Za-z0-9\s,\-]+,\s*\d+(-\d+)?$")
+    streak = 0
+    for line in lines:
+        if idx_pat.match(line):
+            streak += 1
+            if streak >= 3:
+                return True
+        else:
+            streak = 0
 
     return False
 

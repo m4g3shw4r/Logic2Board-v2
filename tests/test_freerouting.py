@@ -159,6 +159,7 @@ def test_run_freerouting_mocked_timeout(tmp_path: Path):
 
 def _real_freerouting_available() -> bool:
     try:
+        import pcbnew
         p = discover_freerouting_jar()
         return p.is_file() and shutil.which("java") is not None
     except Exception:

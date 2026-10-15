@@ -229,11 +229,11 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
                 lbl_justify = "right"
             elif angle == 90:
                 wire_end_x = pin_x
-                wire_end_y = pin_y + 5.08
+                wire_end_y = pin_y - 5.08
                 lbl_justify = "left"
             else:  # 270
                 wire_end_x = pin_x
-                wire_end_y = pin_y - 5.08
+                wire_end_y = pin_y + 5.08
                 lbl_justify = "left"
 
             wires.append(f'  (wire (pts (xy {pin_x:.2f} {pin_y:.2f}) (xy {wire_end_x:.2f} {wire_end_y:.2f})) (stroke (width 0) (type default)))')

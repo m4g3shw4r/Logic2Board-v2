@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Union
 from src.fabs.models import FabCapabilities, FabCheckResult
 from src.fabs.db import load_fab, normalize_fab_name
 from src.models.ir import Board, Circuit
+
+
+PACKAGE_RANK: dict[str, int] = {
+    "01005": 1,
+    "0201": 2,
+    "0402": 3,
+    "0603": 4,
+    "0805": 5,
+    "1206": 6,
+}
 
 
 def extract_board_stats(board: Board) -> dict[str, Any]:
@@ -21,7 +32,6 @@ def extract_board_stats(board: Board) -> dict[str, Any]:
                 copper_layers.append(name)
     
     if not copper_layers:
-        # Infer from tracks and vias if layers table is not populated
         seen_layers = set()
         for t in board.tracks:
             if t.layer and t.layer.value:
@@ -98,6 +108,30 @@ def extract_board_stats(board: Board) -> dict[str, Any]:
     min_drill_mm = min(via_drills) if via_drills else None
     min_annular_ring_mm = min(annular_rings) if annular_rings else None
 
+    # 5. Component pad pitch and packages
+    pad_pitches = []
+    packages = []
+    has_smd = False
+
+    for fp in board.footprints:
+        fp_lib = (fp.library_id.value if fp.library_id and fp.library_id.value else "") + " " + (fp.reference.value if fp.reference else "")
+        packages.append(fp_lib)
+        smd_pads = [p for p in fp.pads if p.type and p.type.value == "smd"]
+        if smd_pads:
+            has_smd = True
+        if len(smd_pads) >= 2:
+            coords = []
+            for p in smd_pads:
+                if p.position and p.position.value:
+                    coords.append((p.position.value.x, p.position.value.y))
+            for i in range(len(coords)):
+                for j in range(i + 1, len(coords)):
+                    d = math.hypot(coords[i][0] - coords[j][0], coords[i][1] - coords[j][1])
+                    if d > 1e-4:
+                        pad_pitches.append(d)
+
+    min_pad_pitch_mm = min(pad_pitches) if pad_pitches else None
+
     return {
         "layer_count": layer_count,
         "width_mm": width_mm,
@@ -106,6 +140,9 @@ def extract_board_stats(board: Board) -> dict[str, Any]:
         "min_trace_mm": min_trace_mm,
         "min_drill_mm": min_drill_mm,
         "min_annular_ring_mm": min_annular_ring_mm,
+        "min_pad_pitch_mm": min_pad_pitch_mm,
+        "packages": packages,
+        "has_smd": has_smd,
         "track_count": len(board.tracks),
         "via_count": len(board.vias),
         "footprint_count": len(board.footprints),
@@ -115,6 +152,8 @@ def extract_board_stats(board: Board) -> dict[str, Any]:
 def validate_board_against_fab(
     board_or_circuit_or_path: Union[Board, Circuit, str, Path],
     fab: Union[FabCapabilities, str],
+    copper_oz: Union[int, float] = 1,
+    check_assembly: bool = False,
 ) -> FabCheckResult:
     """Validate a board against manufacturer constraints and calculate cost/lead time."""
     if isinstance(fab, str):
@@ -147,11 +186,17 @@ def validate_board_against_fab(
             f"Board layer count ({layers}) is not supported by {fab.name} (supports: {fab.layers})"
         )
 
-    # Check 2: Minimum trace width
+    # Check 2: Minimum trace width (with copper_oz lookup)
     min_trace = stats["min_trace_mm"]
-    if min_trace is not None and min_trace < fab.trace_space.min_trace_mm - 1e-4:
+    copper_key = str(int(copper_oz)) if float(copper_oz).is_integer() else str(copper_oz)
+    rule_trace_mm = fab.trace_space.min_trace_mm
+
+    if fab.trace_space.by_copper_oz and copper_key in fab.trace_space.by_copper_oz:
+        rule_trace_mm = fab.trace_space.by_copper_oz[copper_key].get("min_trace_mm", rule_trace_mm)
+
+    if min_trace is not None and min_trace < rule_trace_mm - 1e-4:
         violations.append(
-            f"Minimum trace width ({min_trace:.3f} mm) is smaller than {fab.name} limit ({fab.trace_space.min_trace_mm:.3f} mm)"
+            f"Minimum trace width ({min_trace:.3f} mm) is smaller than {fab.name} limit for {copper_key}oz copper ({rule_trace_mm:.3f} mm)"
         )
 
     # Check 3: Minimum drill diameter
@@ -170,12 +215,42 @@ def validate_board_against_fab(
 
     # Check 5: Maximum dimensions
     w, h = stats["width_mm"], stats["height_mm"]
-    if fab.panelization.max_panel_size_mm and len(fab.panelization.max_panel_size_mm) == 2:
-        max_w, max_h = fab.panelization.max_panel_size_mm
-        if (w > max_w and w > max_h) or (h > max_w and h > max_h):
+    max_dims = fab.panelization.max_panel_size_mm or getattr(fab.panelization, "max_panel_mm", None)
+    if max_dims and len(max_dims) == 2:
+        max_w, max_h = max_dims
+        if (w > max(max_w, max_h)) or (h > max(max_w, max_h)) or (min(w, h) > min(max_w, max_h)):
             violations.append(
                 f"Board dimensions ({w:.1f} x {h:.1f} mm) exceed {fab.name} max size ({max_w:.1f} x {max_h:.1f} mm)"
             )
+
+    # Check 6: Assembly minimum pitch
+    if fab.assembly and fab.assembly.min_pitch_mm is not None:
+        min_pitch = stats["min_pad_pitch_mm"]
+        if min_pitch is not None and min_pitch < fab.assembly.min_pitch_mm - 1e-4:
+            violations.append(
+                f"Component pad pitch ({min_pitch:.3f} mm) is smaller than {fab.name} minimum assembly pitch ({fab.assembly.min_pitch_mm:.3f} mm)"
+            )
+
+    # Check 7: Assembly minimum component package size
+    if check_assembly:
+        if not fab.assembly or not fab.assembly.supported:
+            if stats["has_smd"]:
+                violations.append(
+                    f"SMD assembly is not supported by {fab.name}"
+                )
+        elif fab.assembly and fab.assembly.min_component_size:
+            min_allowed_code = fab.assembly.min_component_size.upper()
+            min_allowed_rank = PACKAGE_RANK.get(min_allowed_code, 3)
+            seen_pkg_violations = set()
+            for pkg in stats["packages"]:
+                pkg_upper = pkg.upper()
+                for code, rank in PACKAGE_RANK.items():
+                    if code in pkg_upper and code not in seen_pkg_violations:
+                        if rank < min_allowed_rank:
+                            seen_pkg_violations.add(code)
+                            violations.append(
+                                f"Component package {code} is smaller than {fab.name} minimum supported assembly size ({min_allowed_code})"
+                            )
 
     # Warning: Minimum dimensions (may require panelization)
     if fab.panelization.min_panel_size_mm and len(fab.panelization.min_panel_size_mm) == 2:

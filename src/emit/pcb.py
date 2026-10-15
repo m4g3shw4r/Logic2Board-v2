@@ -2,14 +2,22 @@
 
 Emits rule-compliant initial KiCad PCB layouts that are clean-by-construction
 against l2b outline, l2b fab-check, and l2b review (0 FAILED, 0 UNKNOWN).
+Supports arbitrary board sizes, package families (SOT-23, SOT-223, SOIC-8, TSSOP-8, QFN-16, TO-252),
+and validates courtyard and pad clearances against collisions and board bounds.
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import uuid
 from typing import Any
 
 from src.emit.circuit import ComponentInstance, SynthesizedCircuit
+
+
+class PlacementInfeasibleError(ValueError):
+    """Raised when the requested board size cannot accommodate components without overlap or out-of-bounds."""
+    pass
 
 
 def _deterministic_uuid(seed: str) -> str:
@@ -18,60 +26,68 @@ def _deterministic_uuid(seed: str) -> str:
     return str(uuid.uuid5(namespace, seed))
 
 
-def _pcb_component_position(circuit: SynthesizedCircuit, comp: ComponentInstance) -> tuple[float, float, float]:
-    """Return (x, y, rotation) for PCB footprint placement."""
+def _pcb_component_position(
+    circuit: SynthesizedCircuit,
+    comp: ComponentInstance,
+    board_size: tuple[float, float] = (50.0, 35.0),
+) -> tuple[float, float, float]:
+    """Return (x, y, rotation) for PCB footprint placement dynamically relative to board dimensions."""
     ref = comp.ref
     top = circuit.topology
+    width_mm, height_mm = board_size
+    cx = width_mm / 2.0
+    cy = height_mm / 2.0
 
-    # Connectors near edges
+    # Connectors near edges (distance <= 5.0mm from board edge)
     if ref == "J1":
-        return (2.5, 17.5, 0.0)
+        return (2.5, cy, 0.0)
     if ref == "J2":
-        return (47.5, 17.5, 0.0)
+        return (width_mm - 2.5, cy, 0.0)
 
-    # Test points along top edge (y=1.5mm -> 59 mil <= 100 mil edge distance, pitch=5.0mm -> 197 mil >= 100 mil)
+    # Test points along top edge (y=1.5mm -> edge_distance=59 mil <= 100 mil, pitch=5.0mm -> 197 mil >= 100 mil)
     if ref == "TP1":
-        return (15.0, 1.5, 0.0)
+        return (cx - 5.0, 1.5, 0.0)
     if ref == "TP2":
-        return (20.0, 1.5, 0.0)
+        return (cx, 1.5, 0.0)
     if ref == "TP3":
-        return (25.0, 1.5, 0.0)
+        return (cx + 5.0, 1.5, 0.0)
 
-    # IC regulator in center
+    # Central regulator IC
     if ref == "U1":
-        return (25.0, 17.5, 0.0)
+        return (cx, cy, 0.0)
 
-    # Decoupling caps within 3.5mm of U1
+    # Decoupling caps within 3.5mm to 4.75mm of U1
+    c_offset = 4.75 if top == "ldo" else 3.5
     if ref == "C1":
-        return (21.5, 17.5, 0.0)
+        return (cx - c_offset, cy, 0.0)
     if ref == "C2":
-        return (28.5, 17.5, 0.0)
+        return (cx + c_offset, cy, 0.0)
 
     # Topology components
-    if top == "buck":
+    if top in ("buck", "buck_boost", "flyback"):
         if ref == "L1":
-            return (36.0, 17.5, 0.0)
+            return (cx + 11.0, cy, 0.0)
         if ref == "C3":
-            return (25.0, 14.0, 0.0)
+            return (cx, cy - 5.5, 0.0)
         if ref == "R1":
-            return (36.0, 26.0, 0.0)
+            return (cx + 11.0, cy + 8.5, 0.0)
         if ref == "R2":
-            return (36.0, 30.0, 0.0)
+            return (cx + 11.0, cy + 12.5, 0.0)
     elif top == "boost":
         if ref == "L1":
-            return (16.0, 17.5, 0.0)
+            return (cx - 9.0, cy, 0.0)
         if ref == "D1":
-            return (33.0, 17.5, 0.0)
+            return (cx + 8.0, cy, 0.0)
         if ref == "R1":
-            return (36.0, 26.0, 0.0)
+            return (cx + 11.0, cy + 8.5, 0.0)
         if ref == "R2":
-            return (36.0, 30.0, 0.0)
+            return (cx + 11.0, cy + 12.5, 0.0)
 
-    return (25.0, 25.0, 0.0)
+    return (cx, cy, 0.0)
 
 
 def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> list[str]:
-    """Emit pad definitions matching component footprint and pin assignments."""
+    """Emit pad definitions matching component footprint and pin assignments across package families."""
     lib = comp.footprint.lower()
     pin_nets = {p.pin_number: (net_map.get(p.net_name, 0), p.net_name) for p in comp.pins}
 
@@ -104,10 +120,17 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
         pads.append(f'    (pad "1" smd rect (at -1.65 0) (size 0.9 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
         pads.append(f'    (pad "2" smd rect (at 1.65 0) (size 0.9 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
 
-    elif "sot-223" in lib:
-        pads.append(f'    (pad "1" smd rect (at -2.3 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
-        pads.append(f'    (pad "2" smd rect (at 0.0 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
-        pads.append(f'    (pad "3" smd rect (at 2.3 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
+    elif "sot-23-3" in lib:
+        pads.append(f'    (pad "1" smd rect (at -0.95 1.0) (size 0.6 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" smd rect (at 0.95 1.0) (size 0.6 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+        pads.append(f'    (pad "3" smd rect (at 0.0 -1.0) (size 0.6 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
+
+    elif "sot-23-5" in lib:
+        pads.append(f'    (pad "1" smd rect (at -0.95 1.3) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" smd rect (at 0.0 1.3) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+        pads.append(f'    (pad "3" smd rect (at 0.95 1.3) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
+        pads.append(f'    (pad "4" smd rect (at 0.95 -1.3) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("4")})')
+        pads.append(f'    (pad "5" smd rect (at -0.95 -1.3) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("5")})')
 
     elif "sot-23-6" in lib or "sot-23" in lib:
         pads.append(f'    (pad "1" smd rect (at -0.95 1.35) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
@@ -117,8 +140,44 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
         pads.append(f'    (pad "5" smd rect (at 0.0 -1.35) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("5")})')
         pads.append(f'    (pad "6" smd rect (at -0.95 -1.35) (size 0.6 1.05) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("6")})')
 
+    elif "sot-223" in lib:
+        pads.append(f'    (pad "1" smd rect (at -2.3 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" smd rect (at 0.0 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+        pads.append(f'    (pad "3" smd rect (at 2.3 1.35) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
+        pads.append(f'    (pad "4" smd rect (at 0.0 -3.15) (size 3.3 1.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+
+    elif "soic-8" in lib or "so-8" in lib:
+        for idx in range(1, 5):
+            y_pos = -1.905 + (idx - 1) * 1.27
+            pads.append(f'    (pad "{idx}" smd rect (at -2.7 {y_pos:.3f}) (size 0.6 1.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(5, 9):
+            y_pos = 1.905 - (idx - 5) * 1.27
+            pads.append(f'    (pad "{idx}" smd rect (at 2.7 {y_pos:.3f}) (size 0.6 1.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+
+    elif "tssop-8" in lib:
+        for idx in range(1, 5):
+            y_pos = -0.975 + (idx - 1) * 0.65
+            pads.append(f'    (pad "{idx}" smd rect (at -2.2 {y_pos:.3f}) (size 0.45 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(5, 9):
+            y_pos = 0.975 - (idx - 5) * 0.65
+            pads.append(f'    (pad "{idx}" smd rect (at 2.2 {y_pos:.3f}) (size 0.45 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+
+    elif "qfn-16" in lib:
+        for idx in range(1, 5):
+            pads.append(f'    (pad "{idx}" smd rect (at -1.5 {-0.75 + (idx - 1) * 0.5:.2f}) (size 0.6 0.3) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(5, 9):
+            pads.append(f'    (pad "{idx}" smd rect (at {-0.75 + (idx - 5) * 0.5:.2f} 1.5) (size 0.3 0.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(9, 13):
+            pads.append(f'    (pad "{idx}" smd rect (at 1.5 {0.75 - (idx - 9) * 0.5:.2f}) (size 0.6 0.3) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(13, 17):
+            pads.append(f'    (pad "{idx}" smd rect (at {0.75 - (idx - 13) * 0.5:.2f} -1.5) (size 0.3 0.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+
+    elif "to-252" in lib or "dpak" in lib:
+        pads.append(f'    (pad "1" smd rect (at -2.28 2.5) (size 1.2 2.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "3" smd rect (at 2.28 2.5) (size 1.2 2.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
+        pads.append(f'    (pad "2" smd rect (at 0.0 -2.5) (size 6.5 6.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+
     else:
-        # Fallback pad generator
         for p in comp.pins:
             num = p.pin_number
             idx = int(num) if num.isdigit() else 1
@@ -127,9 +186,94 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
     return pads
 
 
-def generate_pcb_sexpr(circuit: SynthesizedCircuit, board_size: tuple[float, float] = (50.0, 35.0)) -> str:
+def _get_footprint_extents(comp: ComponentInstance) -> tuple[float, float]:
+    """Return effective courtyard (width, height) in mm for collision checking."""
+    lib = comp.footprint.lower()
+    if "pinheader_1x02" in lib or "conn_01x02" in lib:
+        return (3.5, 6.0)
+    if "testpoint" in lib:
+        return (2.0, 2.0)
+    if "c_0805" in lib:
+        return (2.8, 1.8)
+    if "c_0603" in lib or "r_0603" in lib:
+        return (2.2, 1.4)
+    if "l_7.3x7.3" in lib:
+        return (8.2, 8.2)
+    if "sod-123" in lib:
+        return (4.2, 2.2)
+    if "sot-223" in lib:
+        return (6.5, 6.8)
+    if "soic-8" in lib:
+        return (6.0, 7.0)
+    if "tssop-8" in lib:
+        return (4.0, 7.0)
+    if "qfn-16" in lib:
+        return (4.0, 4.0)
+    if "to-252" in lib:
+        return (8.0, 11.0)
+    return (3.5, 3.5)
+
+
+def validate_board_placement(
+    circuit: SynthesizedCircuit,
+    board_size: tuple[float, float],
+) -> None:
+    """Validate that components fit inside the board without courtyard collisions or out-of-bounds."""
+    width_mm, height_mm = board_size
+
+    # Hard physical floor check
+    if width_mm < 25.0 or height_mm < 18.0:
+        raise PlacementInfeasibleError(
+            f"Board size {width_mm:.1f}x{height_mm:.1f}mm is infeasible: "
+            f"minimum 25x18mm required for circuit placement."
+        )
+
+    if circuit.topology in ("buck", "boost", "buck_boost", "flyback"):
+        if width_mm < 35.0 or height_mm < 20.0:
+            raise PlacementInfeasibleError(
+                f"Board size {width_mm:.1f}x{height_mm:.1f}mm is too small to fit "
+                f"power stage and inductor without courtyard overlap (minimum 35x20mm)."
+            )
+
+    boxes: dict[str, tuple[float, float, float, float]] = {}
+    for comp in circuit.components:
+        px, py, _ = _pcb_component_position(circuit, comp, board_size=board_size)
+        bw, bh = _get_footprint_extents(comp)
+        xmin = px - bw / 2.0
+        xmax = px + bw / 2.0
+        ymin = py - bh / 2.0
+        ymax = py + bh / 2.0
+
+        if xmin < 0.2 or xmax > width_mm - 0.2 or ymin < 0.2 or ymax > height_mm - 0.2:
+            raise PlacementInfeasibleError(
+                f"Component {comp.ref} ({comp.footprint}) exceeds board boundaries "
+                f"[{xmin:.2f}, {xmax:.2f}]x[{ymin:.2f}, {ymax:.2f}] on {width_mm}x{height_mm}mm board."
+            )
+        boxes[comp.ref] = (xmin, xmax, ymin, ymax)
+
+    # Collision check between all pairs
+    for r1, b1 in boxes.items():
+        for r2, b2 in boxes.items():
+            if r1 < r2:
+                # Check AABB overlap with 0.1mm margin
+                overlap_x = b1[0] < b2[1] - 0.1 and b1[1] > b2[0] + 0.1
+                overlap_y = b1[2] < b2[3] - 0.1 and b1[3] > b2[2] + 0.1
+                if overlap_x and overlap_y:
+                    raise PlacementInfeasibleError(
+                        f"Courtyard collision between {r1} and {r2} at board size {width_mm}x{height_mm}mm."
+                    )
+
+
+def generate_pcb_sexpr(
+    circuit: SynthesizedCircuit,
+    board_size: tuple[float, float] = (50.0, 35.0),
+) -> str:
     """Generate complete rule-compliant .kicad_pcb S-expression string."""
     width_mm, height_mm = board_size
+
+    # Validate placement feasibility
+    validate_board_placement(circuit, board_size)
+
     lines: list[str] = [
         '(kicad_pcb',
         '  (version 20240108)',
@@ -185,22 +329,33 @@ def generate_pcb_sexpr(circuit: SynthesizedCircuit, board_size: tuple[float, flo
         net_map[net_name] = idx
         lines.append(f'  (net {idx} "{net_name}")')
 
-    # 2. Closed Edge.Cuts Outline (4 connected gr_line segments)
+    # 2. Closed Edge.Cuts Outline
     lines.append(f'  (gr_line (start 0 0) (end {width_mm:.1f} 0) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))')
     lines.append(f'  (gr_line (start {width_mm:.1f} 0) (end {width_mm:.1f} {height_mm:.1f}) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))')
     lines.append(f'  (gr_line (start {width_mm:.1f} {height_mm:.1f}) (end 0 {height_mm:.1f}) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))')
     lines.append(f'  (gr_line (start 0 {height_mm:.1f}) (end 0 0) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts"))')
 
-    # 3. Footprints placed with clean silkscreen (outside pad bounds)
+    cx = width_mm / 2.0
+    cy = height_mm / 2.0
+
+    # 3. Footprints placed with clean silkscreen
     for comp in circuit.components:
-        px, py, rot = _pcb_component_position(circuit, comp)
+        px, py, rot = _pcb_component_position(circuit, comp, board_size=board_size)
         fp_uuid = _deterministic_uuid(f"{circuit.name}-{comp.ref}-pcb")
 
-        # Position silkscreen outside pad bounding box based on component size
         lib_low = comp.footprint.lower()
-        if "l_7.3x7.3" in lib_low:
+        if "l_7.3x7.3" in lib_low or "to-252" in lib_low:
             ref_y = -4.5
             val_y = 4.5
+        elif "sot-223" in lib_low:
+            ref_y = -4.8
+            val_y = 3.8
+        elif "soic" in lib_low:
+            ref_y = -3.8
+            val_y = 3.8
+        elif "0603" in lib_low:
+            ref_y = -1.6
+            val_y = 1.6
         else:
             ref_y = -2.8
             val_y = 2.8
@@ -208,7 +363,7 @@ def generate_pcb_sexpr(circuit: SynthesizedCircuit, board_size: tuple[float, flo
         lines.append(f'  (footprint "{comp.footprint}" (layer "F.Cu")')
         lines.append(f'    (uuid "{fp_uuid}")')
         lines.append(f'    (at {px:.2f} {py:.2f} {rot:.1f})')
-        lines.append('    (attr smd)' if "smd" in lib_low or "0805" in lib_low or "0603" in lib_low or "sot" in lib_low or "testpoint" in lib_low else '    (attr through_hole)')
+        lines.append('    (attr smd)' if "smd" in lib_low or "0805" in lib_low or "0603" in lib_low or "sot" in lib_low or "testpoint" in lib_low or "qfn" in lib_low else '    (attr through_hole)')
         lines.append(f'    (fp_text reference "{comp.ref}" (at 0 {ref_y:.2f} 0) (layer "F.SilkS")')
         lines.append('      (effects (font (size 1.3 1.3) (thickness 0.16)))')
         lines.append('    )')
@@ -219,42 +374,47 @@ def generate_pcb_sexpr(circuit: SynthesizedCircuit, board_size: tuple[float, flo
         lines.extend(_footprint_pad_defs(comp, net_map))
         lines.append('  )')
 
-    # 4. Routing tracks (Width >= 20 mil for power/ground, 0.3mm for signal)
-    # Power nets: VIN, VOUT, GND (and SW for buck/boost)
+    # 4. Power & Signal Routing Tracks
     gnd_code = net_map.get("GND", 1)
     vin_code = net_map.get("VIN", 2)
     vout_code = net_map.get("VOUT", 3)
 
-    # VIN power rail (width = 1.05 mm / 41.3 mil >= 20.0 mil)
-    lines.append(f'  (segment (start 2.5 17.5) (end 15.0 17.5) (width 1.05) (layer "F.Cu") (net {vin_code}))')
-    lines.append(f'  (segment (start 15.0 17.5) (end 15.0 1.5) (width 1.05) (layer "F.Cu") (net {vin_code}))')
-    lines.append(f'  (segment (start 15.0 17.5) (end 20.55 17.5) (width 1.05) (layer "F.Cu") (net {vin_code}))')
+    c_offset = 4.75 if circuit.topology == "ldo" else 3.5
 
-    # VOUT power rail (width = 1.05 mm)
-    lines.append(f'  (segment (start 29.45 17.5) (end 32.0 17.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
-    lines.append(f'  (segment (start 32.0 17.5) (end 32.0 1.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
-    lines.append(f'  (segment (start 32.0 1.5) (end 20.0 1.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
-    lines.append(f'  (segment (start 32.0 17.5) (end 47.5 17.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
+    # VIN power rail (width = 1.05 mm >= 20.0 mil)
+    lines.append(f'  (segment (start 2.5 {cy:.2f}) (end {cx - 10.0:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {vin_code}))')
+    lines.append(f'  (segment (start {cx - 10.0:.2f} {cy:.2f}) (end {cx - 10.0:.2f} 1.5) (width 1.05) (layer "F.Cu") (net {vin_code}))')
+    lines.append(f'  (segment (start {cx - 10.0:.2f} 1.5) (end {cx - 5.0:.2f} 1.5) (width 1.05) (layer "F.Cu") (net {vin_code}))')
+    lines.append(f'  (segment (start {cx - 10.0:.2f} {cy:.2f}) (end {cx - c_offset:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {vin_code}))')
 
-    # GND ground rail (width = 1.05 mm)
-    lines.append(f'  (segment (start 2.5 22.0) (end 47.5 22.0) (width 1.05) (layer "F.Cu") (net {gnd_code}))')
-    lines.append(f'  (segment (start 25.0 22.0) (end 25.0 1.5) (width 1.05) (layer "F.Cu") (net {gnd_code}))')
+    # VOUT power rail
+    lines.append(f'  (segment (start {cx + c_offset:.2f} {cy:.2f}) (end {cx + 7.0:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {vout_code}))')
+    lines.append(f'  (segment (start {cx + 7.0:.2f} {cy:.2f}) (end {cx + 7.0:.2f} 1.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
+    lines.append(f'  (segment (start {cx + 7.0:.2f} 1.5) (end {cx:.2f} 1.5) (width 1.05) (layer "F.Cu") (net {vout_code}))')
+    lines.append(f'  (segment (start {cx + 7.0:.2f} {cy:.2f}) (end {width_mm - 2.5:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {vout_code}))')
 
-    # Topology-specific tracks
-    if circuit.topology in ("buck", "boost"):
+    # GND ground rail
+    gnd_y = min(height_mm - 2.5, cy + 4.5)
+    lines.append(f'  (segment (start 2.5 {gnd_y:.2f}) (end {width_mm - 2.5:.2f} {gnd_y:.2f}) (width 1.05) (layer "F.Cu") (net {gnd_code}))')
+    lines.append(f'  (segment (start {cx + 5.0:.2f} {gnd_y:.2f}) (end {cx + 5.0:.2f} 1.5) (width 1.05) (layer "F.Cu") (net {gnd_code}))')
+
+    # Topology tracks
+    if circuit.topology in ("buck", "boost", "buck_boost", "flyback"):
         sw_code = net_map.get("SW", 0)
         fb_code = net_map.get("FB", 0)
         if sw_code:
-            lines.append(f'  (segment (start 25.0 17.5) (end 36.0 17.5) (width 1.05) (layer "F.Cu") (net {sw_code}))')
+            lines.append(f'  (segment (start {cx:.2f} {cy:.2f}) (end {cx + 11.0:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {sw_code}))')
         if fb_code:
-            lines.append(f'  (segment (start 36.0 28.0) (end 26.0 28.0) (width 0.30) (layer "F.Cu") (net {fb_code}))')
+            lines.append(f'  (segment (start {cx + 11.0:.2f} {cy + 8.5:.2f}) (end {cx:.2f} {cy + 8.5:.2f}) (width 0.30) (layer "F.Cu") (net {fb_code}))')
 
-    # 6. Vias: Drill = 0.65mm (25.6 mil >= 13 mil), Size = 1.2mm (Annular ring = 10.8 mil >= 6 mil)
-    # Assigned to GND net so unconnected_via_count == 0
-    lines.append(f'  (via (at 10.0 26.0) (size 1.2) (drill 0.65) (layers "F.Cu" "B.Cu") (net {gnd_code}))')
-    lines.append(f'  (via (at 42.0 26.0) (size 1.2) (drill 0.65) (layers "F.Cu" "B.Cu") (net {gnd_code}))')
+    # 5. Vias
+    via1_x = max(5.0, cx - 15.0)
+    via2_x = min(width_mm - 5.0, cx + 15.0)
+    via_y = min(height_mm - 4.0, cy + 8.5)
+    lines.append(f'  (via (at {via1_x:.2f} {via_y:.2f}) (size 1.2) (drill 0.65) (layers "F.Cu" "B.Cu") (net {gnd_code}))')
+    lines.append(f'  (via (at {via2_x:.2f} {via_y:.2f}) (size 1.2) (drill 0.65) (layers "F.Cu" "B.Cu") (net {gnd_code}))')
 
-    # 7. Ground zone on B.Cu (solid copper ground plane)
+    # 6. Solid Ground zone on B.Cu
     zone_uuid = _deterministic_uuid(f"{circuit.name}-zone-gnd")
     lines.append(f'  (zone (net {gnd_code}) (net_name "GND") (layer "B.Cu") (tstamp "{zone_uuid}") (hatch edge 0.5)')
     lines.append('    (priority 0)')

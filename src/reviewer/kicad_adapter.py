@@ -12,6 +12,7 @@ for any check that needs it.
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -183,12 +184,25 @@ def board_from_ir(ir_board: IRBoard) -> Board:
             pad_layers = _obs_value(pad.layers, []) or []
             if isinstance(pad_num, str) and pad_num and pad_pos is not None:
                 pins[pad_num] = pad_pos
+            if pos is not None and pad_pos is not None:
+                cx, cy = pos
+                lx, ly = pad_pos
+                rad = math.radians(rotation)
+                world_x = cx + (lx * math.cos(rad) - ly * math.sin(rad))
+                world_y = cy + (lx * math.sin(rad) + ly * math.cos(rad))
+                actual_pad_pos = (world_x, world_y)
+            else:
+                actual_pad_pos = pad_pos or (0.0, 0.0)
+
+            pad_pos_val = _obs_value(pad.position, None)
+            pad_rot = float(getattr(pad_pos_val, "rotation", 0.0) or rotation or 0.0)
             pads_list.append(Pad(
                 number=str(pad_num or ""),
-                position_mm=pad_pos or (0.0, 0.0),
+                position_mm=actual_pad_pos,
                 size_mm=pad_size,
                 net_name=str(pad_net) if pad_net else None,
                 layers=[str(lyr) for lyr in pad_layers],
+                rotation=pad_rot,
             ))
 
         reviewer.components.append(Component(
@@ -275,12 +289,23 @@ def _extract_silkscreen(path: Path | str, reviewer: Board) -> None:
                         ref = t_atoms[1]
                         break
 
+            fp_at = child(fp_node, "at")
+            fp_at_vals = atoms(fp_at) if fp_at else []
+            fp_x = float(fp_at_vals[0]) if len(fp_at_vals) >= 1 else 0.0
+            fp_y = float(fp_at_vals[1]) if len(fp_at_vals) >= 2 else 0.0
+            fp_rot = float(fp_at_vals[2]) if len(fp_at_vals) >= 3 else 0.0
+            fp_rad = math.radians(fp_rot)
+
             comp = comp_by_ref.get(ref)
             for txt in children(fp_node, "fp_text"):
                 layer = scalar(txt, "layer") or ""
                 at_node = child(txt, "at")
                 at_vals = atoms(at_node) if at_node else []
-                pos = (float(at_vals[0]), float(at_vals[1])) if len(at_vals) >= 2 else (0.0, 0.0)
+                lx = float(at_vals[0]) if len(at_vals) >= 1 else 0.0
+                ly = float(at_vals[1]) if len(at_vals) >= 2 else 0.0
+                wx = fp_x + (lx * math.cos(fp_rad) - ly * math.sin(fp_rad))
+                wy = fp_y + (lx * math.sin(fp_rad) + ly * math.cos(fp_rad))
+                pos = (wx, wy)
                 fx = child(txt, "effects")
                 fnt = child(fx, "font") if fx else None
                 sz = child(fnt, "size") if fnt else None

@@ -711,12 +711,15 @@ def read_native(
 
     issue("connectivity_unresolved", MaturityState.UNKNOWN, "Schematic wire, label, bus and power semantics require a native netlist export", "Inspect a KiCad s-expression .net export alongside the PCB for pin/net parity.")
 
+    from src.kicad.schematic_resolver import resolve_schematic_nets
+    resolved_nets, is_resolved = resolve_schematic_nets(root, symbols=symbols, source_id=source_id)
+
     schematic = Schematic(
         id=f"{source_id}#schematic",
         provenance=prov(root),
         symbols=symbols,
-        nets=[],
-        connectivity=obs(None, root, MaturityState.UNKNOWN),
+        nets=resolved_nets,
+        connectivity=obs(True if is_resolved else None, root, MaturityState.VERIFIED if is_resolved else MaturityState.UNKNOWN),
         hierarchy=hierarchy,
         unknown=unknown,
     )

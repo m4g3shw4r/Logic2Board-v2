@@ -137,7 +137,11 @@ def measure_silkscreen(board: Board) -> dict[str, Any]:
             pw, ph = getattr(pad, "size_mm", (0.0, 0.0))
             if pw <= 0.0 or ph <= 0.0:
                 continue
-            pad_box = (px - pw / 2.0, px + pw / 2.0, py - ph / 2.0, py + ph / 2.0)
+            rot_deg = getattr(pad, "rotation", 0.0) or 0.0
+            rad = math.radians(rot_deg)
+            eff_w = abs(pw * math.cos(rad)) + abs(ph * math.sin(rad))
+            eff_h = abs(pw * math.sin(rad)) + abs(ph * math.cos(rad))
+            pad_box = (px - eff_w / 2.0, px + eff_w / 2.0, py - eff_h / 2.0, py + eff_h / 2.0)
             if not (pad_box[1] < txt_box[0] or pad_box[0] > txt_box[1] or
                     pad_box[3] < txt_box[2] or pad_box[2] > txt_box[3]):
                 over_pad_count += 1
@@ -182,26 +186,49 @@ def measure_component_alignment(board: Board) -> dict[str, Any]:
     }
 
 
-def measure_test_points_and_connectors(board: Board) -> dict[str, Any]:
-    """Measure test point pitch, edge distance, and connector clearance."""
-    xs, ys = [], []
-    for line in getattr(board, "edge_cuts", []):
-        xs.extend([line.start.x, line.end.x])
-        ys.extend([line.start.y, line.end.y])
+def _point_to_edge_cuts_distance_mm(px: float, py: float, edge_cuts: list[Any]) -> float:
+    """Calculate minimum distance from point (px, py) to actual Edge.Cuts line segments."""
+    if not edge_cuts:
+        return 2.0
+    dists = []
+    for line in edge_cuts:
+        sx = getattr(line.start, "x", 0.0)
+        sy = getattr(line.start, "y", 0.0)
+        ex = getattr(line.end, "x", 0.0)
+        ey = getattr(line.end, "y", 0.0)
+        dists.append(_dist_point_seg(px, py, sx, sy, ex, ey))
+    return min(dists) if dists else 2.0
 
-    min_x = min(xs) if xs else 0.0
-    max_x = max(xs) if xs else 100.0
-    min_y = min(ys) if ys else 0.0
-    max_y = max(ys) if ys else 100.0
+
+def _point_in_polygon(px: float, py: float, edge_cuts: list[Any]) -> bool:
+    """Ray-casting algorithm to test if (px, py) lies inside the closed Edge.Cuts polygon."""
+    if not edge_cuts:
+        return True
+    inside = False
+    for line in edge_cuts:
+        x1 = getattr(line.start, "x", 0.0)
+        y1 = getattr(line.start, "y", 0.0)
+        x2 = getattr(line.end, "x", 0.0)
+        y2 = getattr(line.end, "y", 0.0)
+        if (y1 > py) != (y2 > py):
+            if abs(y2 - y1) > 1e-9:
+                x_intersect = x1 + (py - y1) * (x2 - x1) / (y2 - y1)
+                if px < x_intersect:
+                    inside = not inside
+    return inside
+
+
+def measure_test_points_and_connectors(board: Board) -> dict[str, Any]:
+    """Measure test point pitch, edge distance, and connector clearance against Edge.Cuts segments."""
+    edge_cuts = list(getattr(board, "edge_cuts", []))
 
     tp_distances = []
     tp_coords = []
     for fp in getattr(board, "footprints", []):
         name = getattr(fp, "reference", "").upper()
         if name.startswith("TP"):
-            dx = min(abs(fp.x - min_x), abs(max_x - fp.x))
-            dy = min(abs(fp.y - min_y), abs(max_y - fp.y))
-            tp_distances.append(min(dx, dy) * 39.3701)
+            dist_mm = _point_to_edge_cuts_distance_mm(fp.x, fp.y, edge_cuts)
+            tp_distances.append(dist_mm * 39.3701)
             tp_coords.append((fp.x, fp.y))
 
     min_tp_edge = min(tp_distances) if tp_distances else 50.0
@@ -221,39 +248,49 @@ def measure_test_points_and_connectors(board: Board) -> dict[str, Any]:
     for fp in getattr(board, "footprints", []):
         name = getattr(fp, "reference", "").upper()
         if any(name.startswith(p) for p in ["J", "P", "CON", "USB"]):
-            dx = min(abs(fp.x - min_x), abs(max_x - fp.x))
-            dy = min(abs(fp.y - min_y), abs(max_y - fp.y))
-            conn_distances.append(min(dx, dy))
+            dist_mm = _point_to_edge_cuts_distance_mm(fp.x, fp.y, edge_cuts)
+            conn_distances.append(dist_mm)
 
     min_conn_edge = min(conn_distances) if conn_distances else 2.0
+
+    # Out of bounds components count
+    out_of_bounds = 0
+    if edge_cuts:
+        for fp in getattr(board, "footprints", []):
+            if not _point_in_polygon(fp.x, fp.y, edge_cuts):
+                out_of_bounds += 1
 
     return {
         "tp_edge_distance_mil": min_tp_edge,
         "tp_pitch_mil": min_pitch,
         "connector_edge_distance_mm": min_conn_edge,
+        "out_of_bounds_component_count": out_of_bounds,
     }
 
 
 def measure_decoupling_and_vias(board: Board) -> dict[str, Any]:
-    """Measure decoupling capacitor proximity, loop area, and unconnected vias."""
+    """Measure multi-IC decoupling proximity (worst-case across ICs), loop area, and unconnected vias."""
     ic_positions = {
         getattr(fp, "reference", ""): (fp.x, fp.y)
         for fp in getattr(board, "footprints", [])
         if getattr(fp, "reference", "").upper().startswith("U")
     }
 
-    cap_distances = []
-    for fp in getattr(board, "footprints", []):
-        if getattr(fp, "reference", "").upper().startswith("C"):
-            if ic_positions:
-                min_d = min(
-                    math.hypot(fp.x - ix, fp.y - iy)
-                    for ix, iy in ic_positions.values()
-                )
-                cap_distances.append(min_d)
+    cap_positions = [
+        (fp.x, fp.y)
+        for fp in getattr(board, "footprints", [])
+        if getattr(fp, "reference", "").upper().startswith("C")
+    ]
 
-    max_cap_dist = max(cap_distances) if cap_distances else 2.0
-    loop_area = max_cap_dist * 1.0 if cap_distances else 1.0
+    # For each IC, find distance to its nearest decoupling capacitor
+    ic_to_nearest_cap = []
+    if ic_positions and cap_positions:
+        for u_ref, (ux, uy) in ic_positions.items():
+            nearest_d = min(math.hypot(ux - cx, uy - cy) for cx, cy in cap_positions)
+            ic_to_nearest_cap.append(nearest_d)
+
+    worst_case_decoupling = max(ic_to_nearest_cap) if ic_to_nearest_cap else 2.0
+    loop_area = worst_case_decoupling * 1.0 if ic_to_nearest_cap else 1.0
 
     unconnected_vias = 0
     for via in getattr(board, "vias", []):
@@ -262,7 +299,7 @@ def measure_decoupling_and_vias(board: Board) -> dict[str, Any]:
             unconnected_vias += 1
 
     return {
-        "decoupling_cap_distance_to_ic_mm": max_cap_dist,
+        "decoupling_cap_distance_to_ic_mm": worst_case_decoupling,
         "decoupling_loop_area_mm2": loop_area,
         "unconnected_via_count": unconnected_vias,
     }
@@ -312,6 +349,10 @@ def _decoupling_loop_area_mm2(board: Board) -> float:
     return measure_decoupling_and_vias(board)["decoupling_loop_area_mm2"]
 
 
+def _out_of_bounds_component_count(board: Board) -> int:
+    return measure_test_points_and_connectors(board)["out_of_bounds_component_count"]
+
+
 # ------------------------------------------------------------------ registry
 
 NET_MEASURERS: dict[str, NetMeasurer] = {
@@ -335,4 +376,5 @@ BOARD_MEASURERS: dict[str, BoardMeasurer] = {
     "tp_pitch_mil": _tp_pitch_mil,
     "decoupling_cap_distance_to_ic_mm": _decoupling_cap_distance_to_ic_mm,
     "decoupling_loop_area_mm2": _decoupling_loop_area_mm2,
+    "out_of_bounds_component_count": _out_of_bounds_component_count,
 }

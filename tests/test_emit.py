@@ -256,7 +256,7 @@ def test_cli_emit_command(tmp_path: Path):
     assert p.returncode == 0
     assert "EMITTED HARDWARE PROJECT: test_cli_buck" in p.stdout
     assert "Outline:    [CLOSED]" in p.stdout
-    assert "Reconcile:  [WARN]" in p.stdout
+    assert "Reconcile:  [PASS]" in p.stdout
     assert "Fab Check:  [PASS]" in p.stdout
     assert "Review:     [PASS]" in p.stdout
     assert (out_dir / "test_cli_buck.kicad_sch").exists()
@@ -281,7 +281,7 @@ def test_cli_reconcile_dual_arguments(tmp_path: Path):
     ]
     p = subprocess.run(cmd, capture_output=True, text=True)
     assert p.returncode == 0
-    assert "status: warn" in p.stdout
+    assert "status: pass" in p.stdout
 
 
 def test_cli_review_emitted_board(tmp_path: Path):

@@ -219,7 +219,7 @@ def test_cli_review_sonde_stdout():
     out = res.stdout
     assert "BOARD REVIEW REPORT: sonde-xilinx.kicad_pcb" in out
     assert "Metadata: 25 footprints, 42 nets, 208 tracks, 3 vias" in out
-    assert "Summary: 16 PASSED, 5 FAILED, 0 UNKNOWN" in out
+    assert "Summary: 18 PASSED, 3 FAILED, 0 UNKNOWN" in out
     assert "bogatin.dfm.connector.edge_clearance" in out
 
 
@@ -229,7 +229,7 @@ def test_cli_review_json_output():
     assert res.returncode == 0
     data = json.loads(res.stdout)
     assert data["status"] == "FAIL"
-    assert data["passed_count"] == 16
-    assert data["failed_count"] == 5
+    assert data["passed_count"] == 18
+    assert data["failed_count"] == 3
     assert data["unknown_count"] == 0
     assert len(data["results"]) == 21

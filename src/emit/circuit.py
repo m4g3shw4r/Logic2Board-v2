@@ -2,11 +2,137 @@
 
 Expands a DesignProposal or specification parameters into a complete
 SynthesizedCircuit model with all components, pin connections, and net assignments.
+Supports arbitrary voltage specs, E24/E96 feedback divider solving, passive component
+scaling, and multiple IC package families.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Literal
+
+
+E96_BASE = [
+    100, 102, 105, 107, 110, 113, 115, 118, 121, 124, 127, 130, 133, 137, 140, 143,
+    147, 150, 154, 158, 162, 165, 169, 174, 178, 182, 187, 191, 196, 200, 205, 210,
+    215, 221, 226, 232, 237, 243, 249, 255, 261, 267, 274, 280, 287, 294, 301, 309,
+    316, 324, 332, 340, 348, 357, 365, 374, 383, 392, 402, 412, 422, 432, 442, 453,
+    464, 475, 487, 499, 511, 523, 536, 549, 562, 576, 590, 604, 619, 634, 649, 665,
+    681, 698, 715, 732, 750, 768, 787, 806, 825, 845, 866, 887, 909, 931, 953, 976,
+]
+
+ALL_E96: list[float] = [
+    float(b * dec)
+    for dec in (1, 10, 100, 1000)
+    for b in E96_BASE
+]
+
+
+def _format_resistor(val: float) -> str:
+    """Format resistor value to standard engineering notation (e.g. 10k, 49.9k, 1M)."""
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.2f}".rstrip("0").rstrip(".") + "M"
+    elif val >= 1_000:
+        return f"{val / 1_000:.2f}".rstrip("0").rstrip(".") + "k"
+    return f"{val:.1f}".rstrip("0").rstrip(".")
+
+
+def solve_feedback_divider(vout: float, vref: float = 0.8) -> tuple[str, str, float]:
+    """Solve standard E24/E96 resistor divider (R1, R2) for target Vout with < 1% error.
+
+    Formula: Vout = Vref * (1 + R1 / R2)
+    Returns: (r1_str, r2_str, vout_actual)
+    """
+    if vout <= vref:
+        return ("0R", "DNP", vref)
+
+    target_k = (vout - vref) / vref
+    best_err = float("inf")
+    best_pair = (100_000.0, 10_000.0, vout)
+
+    for r2 in ALL_E96:
+        if 5_000 <= r2 <= 100_000:
+            target_r1 = target_k * r2
+            r1 = min(ALL_E96, key=lambda x: abs(x - target_r1))
+            actual_vout = vref * (1.0 + r1 / r2)
+            err = abs(actual_vout - vout) / vout
+            if err < best_err:
+                best_err = err
+                best_pair = (r1, r2, actual_vout)
+                if err < 1e-4:
+                    break
+
+    return (
+        _format_resistor(best_pair[0]),
+        _format_resistor(best_pair[1]),
+        round(best_pair[2], 3),
+    )
+
+
+def calculate_passives(
+    topology: str,
+    vin: float,
+    vout: float,
+    iout: float,
+    fsw: float = 500_000.0,
+) -> dict[str, str]:
+    """Calculate deterministic passive component values scaled to operating specs."""
+    STANDARD_INDUCTORS = [1.0, 1.5, 2.2, 3.3, 4.7, 6.8, 10.0, 15.0, 22.0, 33.0, 47.0]
+
+    top = topology.lower()
+    if top in ("buck", "buck_boost"):
+        delta_il = max(0.1, 0.3 * iout)
+        vin_eff = max(vin, vout + 1.0)
+        l_calc_uh = (vout * (vin_eff - vout) / (vin_eff * delta_il * fsw)) * 1e6
+        l_val = min(STANDARD_INDUCTORS, key=lambda x: (x < l_calc_uh * 0.8, abs(x - l_calc_uh)))
+        l_str = f"{l_val:g}uH"
+    elif top == "boost":
+        delta_il = max(0.1, 0.3 * iout * (vout / max(1.0, vin)))
+        l_calc_uh = (vin * (vout - vin) / (vout * delta_il * fsw)) * 1e6 if vout > vin else 10.0
+        l_val = min(STANDARD_INDUCTORS, key=lambda x: (x < l_calc_uh * 0.8, abs(x - l_calc_uh)))
+        l_str = f"{l_val:g}uH"
+    else:
+        l_str = "10uH"
+
+    # Input cap C1
+    if iout <= 1.0:
+        c1_str = "10uF"
+    elif iout <= 2.5:
+        c1_str = "22uF"
+    else:
+        c1_str = "47uF"
+
+    # Output cap C2
+    if iout <= 1.0:
+        c2_str = "22uF"
+    elif iout <= 2.5:
+        c2_str = "47uF"
+    else:
+        c2_str = "100uF"
+
+    return {"L1": l_str, "C1": c1_str, "C2": c2_str}
+
+
+def normalize_ic_package(pkg: str) -> str:
+    """Normalize user or proposal package name to standard KiCad library footprint."""
+    p = pkg.upper()
+    if "SOT-23-3" in p or "SOT23-3" in p:
+        return "Package_TO_SOT_SMD:SOT-23-3"
+    if "SOT-23-5" in p or "SOT23-5" in p:
+        return "Package_TO_SOT_SMD:SOT-23-5"
+    if "SOT-23-6" in p or "SOT23-6" in p:
+        return "Package_TO_SOT_SMD:SOT-23-6"
+    if "SOT-223" in p or "SOT223" in p:
+        return "Package_TO_SOT_SMD:SOT-223-3_TabPin2"
+    if "SOIC-8" in p or "SOIC8" in p or "SO-8" in p:
+        return "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+    if "TSSOP-8" in p or "TSSOP8" in p:
+        return "Package_SO:TSSOP-8_4.4x3mm_P0.65mm"
+    if "QFN-16" in p or "QFN16" in p:
+        return "Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.8x1.8mm"
+    if "TO-252" in p or "TO252" in p or "DPAK" in p:
+        return "Package_TO_SOT_SMD:TO-252-2"
+    return pkg if ":" in pkg else f"Package_TO_SOT_SMD:{pkg}"
 
 
 @dataclass
@@ -37,7 +163,7 @@ class NetInfo:
 @dataclass
 class SynthesizedCircuit:
     name: str
-    topology: str  # "ldo" | "buck" | "boost"
+    topology: str  # "ldo" | "buck" | "boost" | "buck_boost" | "flyback"
     components: list[ComponentInstance]
     nets: list[NetInfo]
     vin: float = 5.0
@@ -55,12 +181,17 @@ def synthesize_circuit(
     proposal: Any = None,
 ) -> SynthesizedCircuit:
     """Synthesize complete component inventory and pin connections for a topology."""
-    top = (proposal.topology if proposal and getattr(proposal, "topology", "") else topology).lower()
+    raw_top = proposal.topology if proposal and getattr(proposal, "topology", "") else topology
+    top = (raw_top or "buck").lower()
 
-    if top not in ("ldo", "buck", "boost"):
-        top = "buck"
+    if top not in ("ldo", "buck", "boost", "buck_boost", "flyback"):
+        top = "buck" if vin > vout else "boost"
 
     components: list[ComponentInstance] = []
+
+    # Calculate passive values from specs
+    passives = calculate_passives(top, vin, vout, iout)
+    r1_val, r2_val, _ = solve_feedback_divider(vout, vref=0.8)
 
     # 1. Connectors (Input J1 and Output J2)
     conn_fp = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
@@ -127,7 +258,7 @@ def synthesize_circuit(
 
     components.append(ComponentInstance(
         ref="C1",
-        value="10uF",
+        value=passives["C1"],
         footprint=cap_fp,
         symbol_lib=cap_sym,
         pins=[
@@ -140,7 +271,7 @@ def synthesize_circuit(
 
     components.append(ComponentInstance(
         ref="C2",
-        value="22uF",
+        value=passives["C2"],
         footprint=cap_fp,
         symbol_lib=cap_sym,
         pins=[
@@ -153,30 +284,34 @@ def synthesize_circuit(
 
     # 4. Topology-specific components
     if top == "ldo":
-        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "AMS1117-3.3"
-        ic_pkg = getattr(proposal, "primary_ic_package", None) or "Package_TO_SOT_SMD:SOT-223-3_TabPin2"
+        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or f"AMS1117-{vout:.1f}"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-223"
+        ic_pkg = normalize_ic_package(raw_pkg)
+
         components.append(ComponentInstance(
             ref="U1",
             value=ic_mpn,
-            footprint=ic_pkg if ":" in ic_pkg else f"Package_TO_SOT_SMD:{ic_pkg}",
-            symbol_lib="Regulator_Linear:AMS1117-3.3",
+            footprint=ic_pkg,
+            symbol_lib=f"Regulator_Linear:{ic_mpn}",
             pins=[
                 PinConnection(pin_number="1", pin_name="GND", net_name="GND"),
                 PinConnection(pin_number="2", pin_name="VOUT", net_name="VOUT"),
                 PinConnection(pin_number="3", pin_name="VIN", net_name="VIN"),
             ],
             mpn=ic_mpn,
-            package="SOT-223",
+            package=raw_pkg,
             description="Low-Dropout Linear Regulator",
         ))
 
-    elif top == "buck":
+    elif top in ("buck", "buck_boost", "flyback"):
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
-        ic_pkg = getattr(proposal, "primary_ic_package", None) or "Package_TO_SOT_SMD:SOT-23-6"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+        ic_pkg = normalize_ic_package(raw_pkg)
+
         components.append(ComponentInstance(
             ref="U1",
             value=ic_mpn,
-            footprint=ic_pkg if ":" in ic_pkg else f"Package_TO_SOT_SMD:{ic_pkg}",
+            footprint=ic_pkg,
             symbol_lib="Regulator_Switching:TPS54302",
             pins=[
                 PinConnection(pin_number="1", pin_name="GND", net_name="GND"),
@@ -187,21 +322,21 @@ def synthesize_circuit(
                 PinConnection(pin_number="6", pin_name="BOOT", net_name="BOOT"),
             ],
             mpn=ic_mpn,
-            package="SOT-23-6",
-            description="Synchronous Step-Down Buck Converter",
+            package=raw_pkg,
+            description=f"Step-Down {top.title()} Regulator",
         ))
 
         # Power Inductor L1
         components.append(ComponentInstance(
             ref="L1",
-            value="10uH",
+            value=passives["L1"],
             footprint="Inductor_SMD:L_7.3x7.3_H4.5",
             symbol_lib="Device:L",
             pins=[
                 PinConnection(pin_number="1", pin_name="1", net_name="SW"),
                 PinConnection(pin_number="2", pin_name="2", net_name="VOUT"),
             ],
-            description="Buck Power Inductor",
+            description="Power Inductor",
         ))
 
         # Bootstrap capacitor C3
@@ -220,7 +355,7 @@ def synthesize_circuit(
         # Feedback resistor divider R1 and R2
         components.append(ComponentInstance(
             ref="R1",
-            value="100k",
+            value=r1_val,
             footprint="Resistor_SMD:R_0603_1608Metric",
             symbol_lib="Device:R",
             pins=[
@@ -232,7 +367,7 @@ def synthesize_circuit(
 
         components.append(ComponentInstance(
             ref="R2",
-            value="33k",
+            value=r2_val,
             footprint="Resistor_SMD:R_0603_1608Metric",
             symbol_lib="Device:R",
             pins=[
@@ -244,11 +379,13 @@ def synthesize_circuit(
 
     elif top == "boost":
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "MT3608"
-        ic_pkg = getattr(proposal, "primary_ic_package", None) or "Package_TO_SOT_SMD:SOT-23-6"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+        ic_pkg = normalize_ic_package(raw_pkg)
+
         components.append(ComponentInstance(
             ref="U1",
             value=ic_mpn,
-            footprint=ic_pkg if ":" in ic_pkg else f"Package_TO_SOT_SMD:{ic_pkg}",
+            footprint=ic_pkg,
             symbol_lib="Regulator_Switching:MT3608",
             pins=[
                 PinConnection(pin_number="1", pin_name="SW", net_name="SW"),
@@ -259,13 +396,13 @@ def synthesize_circuit(
                 PinConnection(pin_number="6", pin_name="NC", net_name="GND"),
             ],
             mpn=ic_mpn,
-            package="SOT-23-6",
+            package=raw_pkg,
             description="Step-Up Boost Converter",
         ))
 
         components.append(ComponentInstance(
             ref="L1",
-            value="10uH",
+            value=passives["L1"],
             footprint="Inductor_SMD:L_7.3x7.3_H4.5",
             symbol_lib="Device:L",
             pins=[
@@ -289,7 +426,7 @@ def synthesize_circuit(
 
         components.append(ComponentInstance(
             ref="R1",
-            value="100k",
+            value=r1_val,
             footprint="Resistor_SMD:R_0603_1608Metric",
             symbol_lib="Device:R",
             pins=[
@@ -301,7 +438,7 @@ def synthesize_circuit(
 
         components.append(ComponentInstance(
             ref="R2",
-            value="6.2k",
+            value=r2_val,
             footprint="Resistor_SMD:R_0603_1608Metric",
             symbol_lib="Device:R",
             pins=[

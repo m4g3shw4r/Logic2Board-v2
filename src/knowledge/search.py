@@ -180,14 +180,33 @@ def _verify_model_compatibility(conn: sqlite3.Connection, expected_model: str) -
         )
 
 
-def _clean_fts5_query(query: str) -> str:
-    """Sanitize query string into safe and effective FTS5 expression."""
-    clean = re.sub(r'[^\w\s\-\.]', ' ', query)
-    tokens = clean.strip().split()
-    if not tokens:
+_FTS5_RESERVED_PUNCT = re.compile(r'[\"\'\(\)\:\*\^\-\+\/\\\[\]\{\}\<\>\=\~\!\?\,\;]')
+_FTS5_RESERVED_KEYWORDS = {"AND", "OR", "NOT", "NEAR"}
+
+
+def sanitize_fts5_query(query: str) -> str:
+    """Sanitize query string into safe and effective FTS5 expression.
+
+    Safely strips/escapes FTS5 reserved operators and punctuation
+    (\", ', (, ), :, *, ^, -, +, /, \\, [, ], NEAR, AND, OR, NOT)
+    so arbitrary natural-language or formula strings never raise sqlite3.OperationalError.
+    """
+    if not query or not query.strip():
         return ""
-    safe_tokens = [f'"{tok}"' for tok in tokens if len(tok) > 0]
-    return " OR ".join(safe_tokens)
+    cleaned = _FTS5_RESERVED_PUNCT.sub(" ", query)
+    tokens: list[str] = []
+    for tok in cleaned.split():
+        tok_clean = tok.strip()
+        if not tok_clean:
+            continue
+        if tok_clean.upper() in _FTS5_RESERVED_KEYWORDS:
+            continue
+        safe = tok_clean.replace('"', '""')
+        tokens.append(f'"{safe}"')
+    return " OR ".join(tokens)
+
+
+_clean_fts5_query = sanitize_fts5_query
 
 
 def hybrid_search(

@@ -71,6 +71,7 @@ class Pad:
     size_mm: tuple[float, float] = (0.0, 0.0)
     net_name: str | None = None
     layers: list[str] = field(default_factory=list)
+    rotation: float = 0.0
 
 
 @dataclass

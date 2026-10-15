@@ -6,9 +6,12 @@ from .circuit import (
     NetInfo,
     PinConnection,
     SynthesizedCircuit,
+    calculate_passives,
+    normalize_ic_package,
+    solve_feedback_divider,
     synthesize_circuit,
 )
-from .pcb import emit_pcb, generate_pcb_sexpr
+from .pcb import PlacementInfeasibleError, emit_pcb, generate_pcb_sexpr
 from .project import emit_project
 from .schematic import emit_schematic, generate_schematic_sexpr
 
@@ -17,7 +20,11 @@ __all__ = [
     "NetInfo",
     "PinConnection",
     "SynthesizedCircuit",
+    "calculate_passives",
+    "normalize_ic_package",
+    "solve_feedback_divider",
     "synthesize_circuit",
+    "PlacementInfeasibleError",
     "emit_pcb",
     "generate_pcb_sexpr",
     "emit_schematic",

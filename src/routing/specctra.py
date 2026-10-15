@@ -17,7 +17,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-import pcbnew
+try:
+    import pcbnew
+except ImportError:
+    pcbnew = None
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.kicad.cli import run_pcb_drc

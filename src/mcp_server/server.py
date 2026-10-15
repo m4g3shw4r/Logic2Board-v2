@@ -16,7 +16,23 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+try:
+    from mcp.server.mcpserver import MCPServer
+except ImportError:
+    from mcp.server.fastmcp import FastMCP
+
+    class MCPServer(FastMCP):
+        def __init__(self, name: str = None, version: str = None, description: str = None, **kwargs):
+            super().__init__(name=name or "mcp", instructions=description, **kwargs)
+            self.version = version
+            self.description = description
+
+        async def list_tools(self):
+            tools = await super().list_tools()
+            for t in tools:
+                if not hasattr(t, "input_schema") and hasattr(t, "inputSchema"):
+                    object.__setattr__(t, "input_schema", t.inputSchema)
+            return tools
 
 from src.core.transactions import path_policy
 from src.kicad.cli import export_schematic_netlist, run_pcb_drc, run_schematic_erc

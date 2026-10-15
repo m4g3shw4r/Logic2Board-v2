@@ -6,19 +6,26 @@ build-backend = "setuptools.build_meta"
 name = "logic2board"
 version = "0.1.0"
 requires-python = ">=3.12"
+
 dependencies = [
     "pydantic>=2.0",
     "pydantic-settings",
     "httpx",
-    "einops",
     "sqlite-vec",
+    "torch",
     "sentence-transformers",
     "pypdf",
     "pymupdf",
-    "skidl",
     "PySpice",
-    "lcapy",
     "mcp",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio",
+    "pytest-mock",
+    "ruff",
 ]
 
 [project.scripts]
@@ -52,3 +59,11 @@ ignore = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

@@ -1166,6 +1166,14 @@ def cmd_emit(args):
     from src.emit.project import emit_project
 
     out_dir = Path(args.output_dir)
+    board_size = (50.0, 35.0)
+    if getattr(args, "board_size", None):
+        try:
+            parts = args.board_size.lower().split("x")
+            board_size = (float(parts[0]), float(parts[1]))
+        except Exception:
+            raise ValueError(f"Invalid --board-size format '{args.board_size}', expected <width>x<height> (e.g. 50x35)")
+
     res = emit_project(
         output_dir=out_dir,
         name=args.name or "regulator",
@@ -1173,6 +1181,7 @@ def cmd_emit(args):
         vout=args.vout,
         iout=args.iout,
         fab=args.fab,
+        board_size=board_size,
         from_proposal=getattr(args, "from_proposal", None),
     )
 
@@ -1461,6 +1470,7 @@ def main():
     p_emit.add_argument("-o", "--output-dir", required=True, help="Output directory for generated files")
     p_emit.add_argument("--name", default="regulator", help="Project and file base name")
     p_emit.add_argument("--from-proposal", default=None, help="Path to input proposal JSON file")
+    p_emit.add_argument("--board-size", default="50x35", help="Board dimensions <width>x<height> in mm (e.g. 50x35, 80x50)")
     p_emit.add_argument("--json", action="store_true", help="JSON output")
     p_emit.set_defaults(func=cmd_emit)
 
