@@ -18,6 +18,7 @@ dependencies = [
     "pymupdf",
     "PySpice",
     "mcp",
+    "einops",
 ]
 
 [dependency-groups]
@@ -66,4 +67,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = [
+  { index = "pytorch-cpu" },
+]
+
