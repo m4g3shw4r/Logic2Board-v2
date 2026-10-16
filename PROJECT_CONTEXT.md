@@ -1,6 +1,6 @@
 # Logic2Board — Complete Project Context
 
-**Last updated:** 2026-10-14  
+**Last updated:** 2026-10-16  
 **Purpose:** Single source of truth for the Logic2Board project. Any AI session, collaborator, or future-you can read this document and be immediately productive. Self-contained — no external context required.
 
 **Companion files:**
@@ -359,6 +359,40 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 - Aligned 125 total seed facts in `books/_facts_seed.yaml` backed by authoritative citations (Bogatin, Montrose, Morrison).
 - Subcommand `l2b review <board.kicad_pcb>` with `--domain <si|emc|power|thermal|dfm|all>` and `--json` support.
 
+### Phase 19 — Deterministic Schematic Emitter & Rule-Compliant PCB Placer
+*Tests: 481 passing*
+- **Schematic Emitter (`src/emit/schematic.py`)**: Emits valid KiCad 8 `.kicad_sch` files with symbol definitions, power ports (`GND`, `+3.3V`, `+5V`, `+12V`, `VCC`), net labels (`VIN`, `VOUT`, `SW`, `FB`, `BOOT`), and pin-to-net wire segments.
+- **Rule-Compliant PCB Placer (`src/emit/pcb.py`)**: Emits valid KiCad 8 `.kicad_pcb` files with closed `Edge.Cuts` rectangular outline, placed footprints with clean silkscreen labels, power and signal routing tracks (≥ 20 mil for power), thermal ground vias, and solid ground zone on `B.Cu`.
+- **Circuit Synthesizer (`src/emit/circuit.py`)**: Maps `DesignProposal` (or CLI spec `--vin`, `--vout`, `--iout`) into complete circuit topology definitions (`ldo`, `buck`, `boost`, `buck_boost`, `flyback`) with standard footprint definitions.
+- **Project Orchestration (`src/emit/project.py`)**: Orchestrates emission of complete hardware projects and runs immediate verification pipeline (`outline`, `reconcile`, `fab_check`, `review`).
+- **CLI Subcommand**: `l2b emit --vin <V> --vout <V> --iout <A> --fab <fab> -o <dir>` emitting production-ready hardware projects.
+
+### Phase 19.5 — Comprehensive Edge-Case Hardening Across Knowledge, Fabs, Reviewer, Emitter & Reconcile
+*Tests: 510 active runnable passing (29 new tests in `tests/test_edge_cases_hardening.py`)*
+- **True Schematic-to-PCB Net Parity (`src/verification/reconcile.py` & `src/kicad/reader.py`)**:
+  - Implemented `resolve_schematic_nets` in `src/kicad/schematic_resolver.py` using union-find disjoint sets across wires, junctions, labels, and power symbols.
+  - Computes exact world coordinates for schematic pins across all rotation angles (0°, 90°, 180°, 270°).
+  - Populates verified net names on schematic symbol pins so `reconcile()` returns `status: pass` with 0 warnings, 0 errors, and 100% net parity between `.kicad_sch` and `.kicad_pcb`.
+- **Emitter Hardening (`src/emit/circuit.py`, `src/emit/pcb.py`)**:
+  - E24/E96 feedback divider ratio solver (`solve_feedback_divider`) with < 1.0% voltage error.
+  - Scaled passive values ($L_1, C_1, C_2, C_{boot}$) based on topology, frequencies, and load currents.
+  - Package family normalization and accurate pad layouts across 8 families (`SOT-23-3`, `SOT-23-5`, `SOT-23-6`, `SOT-223`, `SOIC-8`, `TSSOP-8`, `QFN-16`, `TO-252`).
+  - Dynamic board sizing via `--board-size WxH` with edge clearance preservation.
+  - Courtyard & Pad Overlap Validator (`validate_board_placement`): prevents overlapping copper and raises `PlacementInfeasibleError` on infeasible board sizes.
+- **Reviewer Geometric Measurer Hardening (`src/reviewer/measures.py`, `kicad_adapter.py`)**:
+  - Point-to-segment distance against exact `Edge.Cuts` boundary lines and ray-casting polygon containment (`out_of_bounds_component_count == 0`).
+  - Rotation-aware pad bounding box expansion for silkscreen clearance checks.
+  - Multi-IC decoupling cap proximity evaluating worst-case nearest cap distance across all ICs.
+  - Division-by-zero protection on empty or partial boards (0 vias, 0 tracks, 0 connectors).
+- **Fab Checker Hardening (`src/fabs/checker.py`)**:
+  - Copper weight-specific trace/space lookup in `fab.trace_space.by_copper_oz`.
+  - SMD assembly minimum pad pitch validation (`fab.assembly.min_pitch_mm`).
+  - Minimum component package size check against fab capabilities (`fab.assembly.min_component_size`).
+  - Panel and board maximum dimension verification (`fab.panelization.max_panel_mm`).
+- **Knowledge Sieve & Search Hardening (`src/knowledge/sieve.py`, `search.py`)**:
+  - Robust FTS5 query sanitizer (`sanitize_fts5_query`) preventing `sqlite3.OperationalError` on arbitrary natural language or symbol-heavy queries.
+  - Rejection of SPICE tabular printouts, odd-numbered homework solutions, and multi-line alphabetical index lists.
+
 ---
 
 ## Part 6 — Priority Directions
@@ -398,11 +432,12 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 | **15** | Manufacturer Capability DB (JLCPCB, PCBWay, OSHPark, Aisler, Seeed, MacroFab) | Complete | None |
 | **12.4** | Structure-Aware Book Ingestion, Hybrid FTS5+Vec Retrieval & 119 Facts | Complete | 12.3, 15 |
 | **13** | Deterministic Board Reviewer Expansion & `l2b review` CLI | Complete | 12.3, 12.4 |
-| **14** | Freerouting Integration enhancements (Specctra DSN script bridge) | In Progress | 13 |
+| **19** | Schematic & PCB Layout Emitter (`l2b emit`) | Complete | 13, 15 |
+| **19.5**| Comprehensive Edge-Case Hardening across Knowledge, Fabs, Reviewer, Emitter & Reconcile | Complete | 19 |
+| **14** | Freerouting Integration enhancements (Specctra DSN script bridge) | In Progress | 13, 19 |
 | **16** | 5-Topology Knowledge Graph Expansion (hand-curate to 150+ facts) | In Progress | 12.4 |
 | **17** | GLiNER local integration for datasheet table extraction | Planned | 16 |
 | **18** | Jev decision layer integration | Planned | 17 |
-| **19** | Schematic Emitter (DesignProposal → `.kicad_sch`) | Planned | 13 |
 | **20+**| Auto-extraction, part alternatives, safety standards | Long horizon | 19 |
 
 ---
@@ -415,5 +450,5 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 4. **Preserve module boundaries.** Do not rewrite working modules without explicit phase tasking.
 5. **No new unapproved dependencies.** Check `pyproject.toml` before introducing packages.
 6. **Fixture immutability.** Never modify existing files in `tests/fixtures/`.
-7. **All tests must pass.** Baseline is **412 passing tests**. Run `.venv/bin/pytest` before committing.
+7. **All tests must pass.** Baseline is **510 active runnable tests passing**. Run `.venv/bin/pytest` before committing.
 8. **Document provenance.** Record source, book, and page citations on all engineering rules and facts.
