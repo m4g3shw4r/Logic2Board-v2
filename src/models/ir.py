@@ -359,6 +359,20 @@ class Schematic(BaseModel):
     )
 
 
+class SilkscreenText(BaseModel):
+    """Physical silkscreen text label on PCB."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    text: str = Field(description="Text content")
+    layer: str = Field(description="Silkscreen layer (e.g. F.SilkS, B.SilkS)")
+    x: float = Field(description="World X coordinate in mm")
+    y: float = Field(description="World Y coordinate in mm")
+    width_mm: float = Field(default=1.0, description="Text width in mm")
+    height_mm: float = Field(default=1.0, description="Text height in mm")
+    stroke_width_mm: float = Field(default=0.15, description="Stroke width in mm")
+
+
 class Pad(BaseModel):
     """Physical footprint copper pad."""
 
@@ -386,6 +400,7 @@ class Pad(BaseModel):
     position: Observation[Point] = Field(description="Pad coordinate position")
     size: Observation[Point] = Field(description="Pad dimensions (width=x, height=y)")
     layers: Observation[list[str]] = Field(description="Pad copper layers")
+    rotation: float = Field(default=0.0, description="Pad rotation in degrees")
     rule_metadata: Observation[RawConstruct] = Field(
         alias="ruleMetadata",
         default_factory=lambda: Observation[RawConstruct](value=None, state=MaturityState.UNKNOWN),
@@ -425,6 +440,10 @@ class Footprint(BaseModel):
         description="Footprint attributes (e.g. smd, through_hole)",
     )
     pads: list[Pad] = Field(default_factory=list, description="Footprint physical pads")
+    silkscreen_texts: list[SilkscreenText] = Field(
+        default_factory=list,
+        description="Footprint-local silkscreen text labels",
+    )
     rule_metadata: Observation[RawConstruct] = Field(
         alias="ruleMetadata",
         default_factory=lambda: Observation[RawConstruct](value=None, state=MaturityState.UNKNOWN),
@@ -584,6 +603,14 @@ class Board(BaseModel):
     vias: list[Via] = Field(default_factory=list, description="Drilled vias")
     zones: list[Zone] = Field(default_factory=list, description="Copper zones / fills")
     layers: list[Layer] = Field(default_factory=list, description="Layer stackup")
+    copper_layers: list[str] = Field(
+        default_factory=list,
+        description="Copper layer names from layer stackup",
+    )
+    silkscreen_texts: list[SilkscreenText] = Field(
+        default_factory=list,
+        description="Board-level and footprint silkscreen text elements",
+    )
     outline: list[Outline] = Field(
         default_factory=list,
         description="Board outline boundary segments",

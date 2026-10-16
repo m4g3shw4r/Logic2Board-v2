@@ -1,4 +1,5 @@
 from typing import Literal
+# pyrefly: ignore [missing-import]
 from pydantic import BaseModel, Field
 import sqlite3
 from pathlib import Path
@@ -75,7 +76,7 @@ class LibraryIndex:
         self.conn.commit()
 
     def get(self, mpn: str) -> LibraryEntry | None:
-        cursor = self.conn.execute("SELECT * FROM entries WHERE mpn = ? OR mpn = ? COLLATE NOCASE", (mpn, mpn))
+        cursor = self.conn.execute("SELECT * FROM entries WHERE mpn COLLATE NOCASE = ?", (mpn,))
         row = cursor.fetchone()
         if not row:
             return None

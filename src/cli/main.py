@@ -1213,6 +1213,47 @@ def cmd_emit(args):
     print("=" * 60)
 
 
+def cmd_por(args):
+    from src.emit.por import build_from_por_file
+
+    por_path = Path(args.por_path)
+    if not por_path.exists():
+        print(f"Error: POR file not found at {por_path}", file=sys.stderr)
+        sys.exit(1)
+
+    out_dir = Path(args.output_dir)
+    res = build_from_por_file(por_path, out_dir)
+
+    if getattr(args, "json", False):
+        summary = {
+            "name": res.name,
+            "release_name": res.release_name,
+            "schematic_path": str(res.schematic_path),
+            "pcb_path": str(res.pcb_path),
+            "report_path": str(res.report_path),
+            "verification": res.verification,
+        }
+        print(json.dumps(summary, indent=2))
+        return
+
+    print("=" * 60)
+    print(f"EMITTED MULTI-BLOCK POR SYSTEM: {res.name}")
+    print(f"Release Name:     {res.release_name}")
+    print("=" * 60)
+    print(f"Output Directory: {out_dir.resolve()}")
+    print(f"Schematic:        {res.schematic_path}")
+    print(f"PCB Layout:       {res.pcb_path}")
+    print(f"POR Report:       {res.report_path}")
+    print("-" * 60)
+    print("IMMEDIATE 4-GATE VERIFICATION SUMMARY:")
+    v = res.verification
+    print(f"  - Outline:    [{v['outline']['status'].upper()}] (valid: {v['outline']['valid']})")
+    print(f"  - Reconcile:  [{v['reconcile']['status'].upper()}] ({v['reconcile']['matches']} matched, {v['reconcile']['errors']} errors)")
+    print(f"  - Fab Check:  [{('PASS' if v['fab_check']['passed'] else 'FAIL')}] {v['fab_check']['fab'].upper()} (${v['fab_check']['cost_usd']:.2f}, {v['fab_check']['lead_time_days']:.1f} days, {v['fab_check']['violations']} violations)")
+    print(f"  - Review:     [{v['review']['status']}] ({v['review']['passed']} passed, {v['review']['failed']} failed, {v['review']['unknown']} unknown)")
+    print("=" * 60)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logic2Board CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1473,6 +1514,13 @@ def main():
     p_emit.add_argument("--board-size", default="50x35", help="Board dimensions <width>x<height> in mm (e.g. 50x35, 80x50)")
     p_emit.add_argument("--json", action="store_true", help="JSON output")
     p_emit.set_defaults(func=cmd_emit)
+
+    # por
+    p_por = subparsers.add_parser("por", help="Emit multi-block system from declarative Plan of Record (POR)")
+    p_por.add_argument("por_path", help="Path to por.yaml or por.json")
+    p_por.add_argument("-o", "--output-dir", required=True, help="Output directory for generated files")
+    p_por.add_argument("--json", action="store_true", help="JSON output")
+    p_por.set_defaults(func=cmd_por)
 
     args = parser.parse_args()
     

@@ -97,6 +97,9 @@ def _pin_elec_type(pin_name: str) -> str:
 
 def _component_schematic_pos(circuit: SynthesizedCircuit, comp: ComponentInstance) -> tuple[float, float]:
     """Place component on schematic grid (left to right flow)."""
+    if getattr(comp, "schematic_x", None) is not None and getattr(comp, "schematic_y", None) is not None:
+        return (comp.schematic_x, comp.schematic_y)
+
     ref = comp.ref
     top = circuit.topology
 

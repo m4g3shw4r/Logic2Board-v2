@@ -9,6 +9,7 @@ Supports:
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from src.models.ir import (
     Schematic,
     SchematicNet,
     Sheet,
+    SilkscreenText,
     Source,
     Symbol,
     Track,
@@ -343,6 +345,9 @@ def read_native(
                 pad_layers_child = child(pad_node, "layers")
                 pad_layers = atoms(pad_layers_child) if pad_layers_child else []
 
+                pad_pos = xy_obs(pad_node, "at", angle=True)
+                pad_rot = float(pad_pos.value.rotation or 0.0) if pad_pos.value and pad_pos.value.rotation is not None else 0.0
+
                 pads.append(
                     Pad(
                         id=entity_id(pad_node, "pad"),
@@ -353,9 +358,10 @@ def read_native(
                         net=resolve_net_ref(pad_node),
                         pin_function=str_obs(pad_node, "pinfunction"),
                         pin_type=str_obs(pad_node, "pintype"),
-                        position=xy_obs(pad_node, "at", angle=True),
+                        position=pad_pos,
                         size=xy_obs(pad_node, "size"),
                         layers=obs(pad_layers, pad_layers_child or pad_node),
+                        rotation=pad_rot,
                     )
                 )
 
@@ -366,6 +372,44 @@ def read_native(
 
             attr_child = child(fp_node, "attr")
             attrs = atoms(attr_child) if attr_child else []
+
+            fp_texts: list[SilkscreenText] = []
+            fp_x = float(pos_obs.value.x) if pos_obs.value and pos_obs.value.x is not None else 0.0
+            fp_y = float(pos_obs.value.y) if pos_obs.value and pos_obs.value.y is not None else 0.0
+            fp_rot = float(pos_obs.value.rotation or 0.0) if pos_obs.value and pos_obs.value.rotation is not None else 0.0
+            fp_rad = math.radians(fp_rot)
+
+            for txt_node in children(fp_node, "fp_text"):
+                layer = scalar(txt_node, "layer") or ""
+                if "silks" not in layer.lower():
+                    continue
+                at_node = child(txt_node, "at")
+                at_vals = atoms(at_node) if at_node else []
+                lx = float(at_vals[0]) if len(at_vals) >= 1 else 0.0
+                ly = float(at_vals[1]) if len(at_vals) >= 2 else 0.0
+                wx = fp_x + (lx * math.cos(fp_rad) - ly * math.sin(fp_rad))
+                wy = fp_y + (lx * math.sin(fp_rad) + ly * math.cos(fp_rad))
+                fx = child(txt_node, "effects")
+                fnt = child(fx, "font") if fx else None
+                sz = child(fnt, "size") if fnt else None
+                th = scalar(fnt, "thickness") if fnt else None
+                sz_vals = atoms(sz) if sz else []
+                h = float(sz_vals[0]) if len(sz_vals) >= 1 else 1.0
+                w = float(sz_vals[1]) if len(sz_vals) >= 2 else h
+                st = float(th) if th is not None else 0.15
+                t_atoms = atoms(txt_node)
+                txt_str = t_atoms[1] if len(t_atoms) > 1 else (t_atoms[0] if t_atoms else "")
+                fp_texts.append(
+                    SilkscreenText(
+                        text=str(txt_str),
+                        layer=str(layer),
+                        x=wx,
+                        y=wy,
+                        width_mm=w,
+                        height_mm=h,
+                        stroke_width_mm=st,
+                    )
+                )
 
             footprints.append(
                 Footprint(
@@ -380,6 +424,7 @@ def read_native(
                     placement=obs(placement_val, fp_node),
                     attributes=obs(attrs, attr_child or fp_node),
                     pads=pads,
+                    silkscreen_texts=fp_texts,
                 )
             )
 
@@ -457,11 +502,14 @@ def read_native(
 
         layer_node = get_child(root, "layers")
         layers: list[Layer] = []
+        copper_layers: list[str] = []
         if layer_node:
             for l_child in children(layer_node):
                 l_atoms = atoms(l_child)
                 l_name = l_atoms[0] if len(l_atoms) > 0 else None
                 l_type = l_atoms[1] if len(l_atoms) > 1 else None
+                if l_name and str(l_name).endswith(".Cu"):
+                    copper_layers.append(str(l_name))
                 layers.append(
                     Layer(
                         id=entity_id(l_child, "layer"),
@@ -473,6 +521,40 @@ def read_native(
                 )
         else:
             issue("missing_layers", MaturityState.BLOCKED, "Board has no layer table", "Restore the board layer table in KiCad.")
+
+        # Aggregate silkscreen texts from footprints and board-level gr_text
+        board_silkscreen_texts: list[SilkscreenText] = []
+        for fp in footprints:
+            board_silkscreen_texts.extend(fp.silkscreen_texts)
+
+        for gr_node in children(root, "gr_text"):
+            layer = scalar(gr_node, "layer") or ""
+            if "silks" not in layer.lower():
+                continue
+            at_node = child(gr_node, "at")
+            at_vals = atoms(at_node) if at_node else []
+            pos_x = float(at_vals[0]) if len(at_vals) >= 1 else 0.0
+            pos_y = float(at_vals[1]) if len(at_vals) >= 2 else 0.0
+            fx = child(gr_node, "effects")
+            fnt = child(fx, "font") if fx else None
+            sz = child(fnt, "size") if fnt else None
+            th = scalar(fnt, "thickness") if fnt else None
+            sz_vals = atoms(sz) if sz else []
+            h = float(sz_vals[0]) if len(sz_vals) >= 1 else 1.0
+            w = float(sz_vals[1]) if len(sz_vals) >= 2 else h
+            st = float(th) if th is not None else 0.15
+            txt_str = atoms(gr_node)[0] if atoms(gr_node) else ""
+            board_silkscreen_texts.append(
+                SilkscreenText(
+                    text=str(txt_str),
+                    layer=str(layer),
+                    x=pos_x,
+                    y=pos_y,
+                    width_mm=w,
+                    height_mm=h,
+                    stroke_width_mm=st,
+                )
+            )
 
         general_node = child(root, "general")
         thickness_obs = num_obs(general_node, "thickness") if general_node else obs(1.6, root)
@@ -487,6 +569,8 @@ def read_native(
             vias=vias,
             zones=zones,
             layers=layers,
+            copper_layers=copper_layers,
+            silkscreen_texts=board_silkscreen_texts,
             outline=outlines,
             outline_complete=not any(f.code == "footprint_outline_unsupported" for f in findings),
             rule_metadata=obs(raw_construct(setup_node) if setup_node else None, setup_node or root, MaturityState.PROVISIONAL if setup_node else MaturityState.UNKNOWN),

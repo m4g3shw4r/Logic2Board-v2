@@ -152,6 +152,14 @@ class ComponentInstance:
     package: str = ""
     mpn: str = ""
     description: str = ""
+    geometry_provenance: str = ""
+    placement_x: float | None = None
+    placement_y: float | None = None
+    placement_rot: float = 0.0
+    schematic_x: float | None = None
+    schematic_y: float | None = None
+    ref_offset_x: float = 0.0
+    ref_offset_y: float | None = None
 
 
 @dataclass
@@ -286,44 +294,79 @@ def synthesize_circuit(
     if top == "ldo":
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or f"AMS1117-{vout:.1f}"
         raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-223"
-        ic_pkg = normalize_ic_package(raw_pkg)
+        from src.emit.library_bridge import get_verified_component_geometry
+        geom = get_verified_component_geometry(ic_mpn, top, raw_pkg)
+        ic_pkg = geom["package"]
+        raw_pkg = geom.get("raw_package", raw_pkg)
+
+        role_map = {
+            "GND": "GND", "ADJ": "GND", "ADJ/GND": "GND", "VOUT": "VOUT", "OUT": "VOUT",
+            "VIN": "VIN", "IN": "VIN", "EN": "VIN", "NC": "GND"
+        }
+        pin_map = geom.get("pin_map")
+        if pin_map:
+            u1_pins = [
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
+            ]
+        else:
+            u1_pins = [
+                PinConnection(pin_number="1", pin_name="GND", net_name="GND"),
+                PinConnection(pin_number="2", pin_name="VOUT", net_name="VOUT"),
+                PinConnection(pin_number="3", pin_name="VIN", net_name="VIN"),
+            ]
 
         components.append(ComponentInstance(
             ref="U1",
             value=ic_mpn,
             footprint=ic_pkg,
             symbol_lib=f"Regulator_Linear:{ic_mpn}",
-            pins=[
-                PinConnection(pin_number="1", pin_name="GND", net_name="GND"),
-                PinConnection(pin_number="2", pin_name="VOUT", net_name="VOUT"),
-                PinConnection(pin_number="3", pin_name="VIN", net_name="VIN"),
-            ],
+            pins=u1_pins,
             mpn=ic_mpn,
             package=raw_pkg,
             description="Low-Dropout Linear Regulator",
+            geometry_provenance=geom.get("provenance", ""),
         ))
 
     elif top in ("buck", "buck_boost", "flyback"):
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
         raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
-        ic_pkg = normalize_ic_package(raw_pkg)
+        from src.emit.library_bridge import get_verified_component_geometry
+        geom = get_verified_component_geometry(ic_mpn, top, raw_pkg)
+        ic_pkg = geom["package"]
+        raw_pkg = geom.get("raw_package", raw_pkg)
 
-        components.append(ComponentInstance(
-            ref="U1",
-            value=ic_mpn,
-            footprint=ic_pkg,
-            symbol_lib="Regulator_Switching:TPS54302",
-            pins=[
+        role_map = {
+            "GND": "GND", "SW": "SW", "VIN": "VIN", "IN": "VIN", "FB": "FB", "EN": "VIN",
+            "BOOT": "BOOT", "BST": "BOOT", "COMP": "FB", "NC": "GND",
+            "SW_C": "VIN", "SW_E": "SW", "TC": "FB", "VCC": "VIN", "ISENSE": "VIN", "DRV_C": "VIN"
+        }
+        pin_map = geom.get("pin_map")
+        if pin_map:
+            u1_pins = [
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
+            ]
+        else:
+            u1_pins = [
                 PinConnection(pin_number="1", pin_name="GND", net_name="GND"),
                 PinConnection(pin_number="2", pin_name="SW", net_name="SW"),
                 PinConnection(pin_number="3", pin_name="VIN", net_name="VIN"),
                 PinConnection(pin_number="4", pin_name="FB", net_name="FB"),
                 PinConnection(pin_number="5", pin_name="EN", net_name="VIN"),
                 PinConnection(pin_number="6", pin_name="BOOT", net_name="BOOT"),
-            ],
+            ]
+
+        components.append(ComponentInstance(
+            ref="U1",
+            value=ic_mpn,
+            footprint=ic_pkg,
+            symbol_lib="Regulator_Switching:TPS54302",
+            pins=u1_pins,
             mpn=ic_mpn,
             package=raw_pkg,
             description=f"Step-Down {top.title()} Regulator",
+            geometry_provenance=geom.get("provenance", ""),
         ))
 
         # Power Inductor L1
@@ -380,24 +423,40 @@ def synthesize_circuit(
     elif top == "boost":
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "MT3608"
         raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
-        ic_pkg = normalize_ic_package(raw_pkg)
+        from src.emit.library_bridge import get_verified_component_geometry
+        geom = get_verified_component_geometry(ic_mpn, top, raw_pkg)
+        ic_pkg = geom["package"]
+        raw_pkg = geom.get("raw_package", raw_pkg)
 
-        components.append(ComponentInstance(
-            ref="U1",
-            value=ic_mpn,
-            footprint=ic_pkg,
-            symbol_lib="Regulator_Switching:MT3608",
-            pins=[
+        role_map = {
+            "SW": "SW", "GND": "GND", "FB": "FB", "EN": "VIN", "IN": "VIN", "VIN": "VIN", "NC": "GND"
+        }
+        pin_map = geom.get("pin_map")
+        if pin_map:
+            u1_pins = [
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
+            ]
+        else:
+            u1_pins = [
                 PinConnection(pin_number="1", pin_name="SW", net_name="SW"),
                 PinConnection(pin_number="2", pin_name="GND", net_name="GND"),
                 PinConnection(pin_number="3", pin_name="FB", net_name="FB"),
                 PinConnection(pin_number="4", pin_name="EN", net_name="VIN"),
                 PinConnection(pin_number="5", pin_name="IN", net_name="VIN"),
                 PinConnection(pin_number="6", pin_name="NC", net_name="GND"),
-            ],
+            ]
+
+        components.append(ComponentInstance(
+            ref="U1",
+            value=ic_mpn,
+            footprint=ic_pkg,
+            symbol_lib="Regulator_Switching:MT3608",
+            pins=u1_pins,
             mpn=ic_mpn,
             package=raw_pkg,
             description="Step-Up Boost Converter",
+            geometry_provenance=geom.get("provenance", ""),
         ))
 
         components.append(ComponentInstance(

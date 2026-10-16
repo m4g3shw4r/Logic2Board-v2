@@ -147,6 +147,9 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     "connector_edge_distance_mm",
     "decoupling_loop_area_mm2",
     "unconnected_via_count",
+
+    # ---------------------------------------------------- Phase 20 extensions
+    "stackup_missing_image_plane_count",
 })
 
 

@@ -21,6 +21,81 @@ try:
     import pcbnew
 except ImportError:
     pcbnew = None
+
+if pcbnew is None:
+    class _BoardProxy:
+        def __init__(self, path: str, python_exe: str | None = None):
+            self.path = str(path)
+            self._python = python_exe
+
+        def Zones(self):
+            return []
+
+        def Save(self, dest_path: str):
+            if Path(self.path).resolve() != Path(dest_path).resolve():
+                shutil.copy2(self.path, dest_path)
+            return Path(dest_path).is_file()
+
+    class _ZoneFillerProxy:
+        def __init__(self, board: _BoardProxy):
+            self.board = board
+        def Fill(self, zones):
+            pass
+
+    class _PcbnewProxy:
+        ZONE_FILLER = _ZoneFillerProxy
+
+        def __init__(self):
+            self._python = "/usr/bin/python3" if Path("/usr/bin/python3").is_file() else shutil.which("python3")
+            self._available = False
+            if self._python:
+                try:
+                    res = subprocess.run([self._python, "-c", "import pcbnew"], capture_output=True, timeout=3)
+                    self._available = (res.returncode == 0)
+                except Exception:
+                    self._available = False
+
+        def LoadBoard(self, path: str):
+            if not self._available or not Path(path).is_file():
+                return None
+            return _BoardProxy(path, self._python)
+
+        def ExportSpecctraDSN(self, board: _BoardProxy, dsn_path: str) -> bool:
+            if not self._available or not board:
+                return False
+            script = (
+                "import pcbnew, sys\n"
+                "board = pcbnew.LoadBoard(sys.argv[1])\n"
+                "if not board: sys.exit(1)\n"
+                "ok = pcbnew.ExportSpecctraDSN(board, sys.argv[2])\n"
+                "sys.exit(0 if ok else 2)\n"
+            )
+            res = subprocess.run([self._python, "-c", script, str(board.path), str(dsn_path)], capture_output=True)
+            return res.returncode == 0 and Path(dsn_path).is_file()
+
+        def ImportSpecctraSES(self, board: _BoardProxy, ses_path: str) -> bool:
+            if not self._available or not board:
+                return False
+            script = (
+                "import pcbnew, sys\n"
+                "board = pcbnew.LoadBoard(sys.argv[1])\n"
+                "if not board: sys.exit(1)\n"
+                "ok = pcbnew.ImportSpecctraSES(board, sys.argv[2])\n"
+                "if not ok: sys.exit(2)\n"
+                "board.Save(sys.argv[1])\n"
+                "sys.exit(0)\n"
+            )
+            res = subprocess.run([self._python, "-c", script, str(board.path), str(ses_path)], capture_output=True)
+            return res.returncode == 0
+
+        def SaveBoard(self, path: str, board: _BoardProxy) -> bool:
+            if not Path(board.path).resolve() == Path(path).resolve():
+                shutil.copy2(board.path, path)
+            return Path(path).is_file()
+
+    _proxy = _PcbnewProxy()
+    if _proxy._available:
+        pcbnew = _proxy
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.kicad.cli import run_pcb_drc

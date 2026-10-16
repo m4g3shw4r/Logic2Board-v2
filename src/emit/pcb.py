@@ -32,6 +32,9 @@ def _pcb_component_position(
     board_size: tuple[float, float] = (50.0, 35.0),
 ) -> tuple[float, float, float]:
     """Return (x, y, rotation) for PCB footprint placement dynamically relative to board dimensions."""
+    if getattr(comp, "placement_x", None) is not None and getattr(comp, "placement_y", None) is not None:
+        return (comp.placement_x, comp.placement_y, getattr(comp, "placement_rot", 0.0))
+
     ref = comp.ref
     top = circuit.topology
     width_mm, height_mm = board_size
@@ -45,12 +48,20 @@ def _pcb_component_position(
         return (width_mm - 2.5, cy, 0.0)
 
     # Test points along top edge (y=1.5mm -> edge_distance=59 mil <= 100 mil, pitch=5.0mm -> 197 mil >= 100 mil)
-    if ref == "TP1":
+    if ref in ("TP1", "TP_VIN"):
         return (cx - 5.0, 1.5, 0.0)
-    if ref == "TP2":
+    if ref in ("TP2", "TP_VOUT"):
         return (cx, 1.5, 0.0)
-    if ref == "TP3":
+    if ref in ("TP3", "TP_GND"):
         return (cx + 5.0, 1.5, 0.0)
+
+    # Bring-up and DFB features
+    if ref == "JP1":
+        return (cx + 15.0, cy - 8.0, 0.0)
+    if ref == "D_PWR":
+        return (cx - 5.0, height_mm - 2.5, 0.0)
+    if ref == "R_LED":
+        return (cx + 5.0, height_mm - 2.5, 0.0)
 
     # Central regulator IC
     if ref == "U1":
@@ -104,7 +115,11 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
     elif "testpoint" in lib:
         pads.append(f'    (pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu" "F.Mask") {net_clause("1")})')
 
-    elif "c_0805" in lib:
+    elif "solderjumper" in lib or "jumper" in lib:
+        pads.append(f'    (pad "1" smd rect (at -0.65 0) (size 0.8 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" smd rect (at 0.65 0) (size 0.8 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
+
+    elif "c_0805" in lib or "led_0805" in lib:
         pads.append(f'    (pad "1" smd roundrect (at -0.95 0) (size 1.0 1.3) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.25) {net_clause("1")})')
         pads.append(f'    (pad "2" smd roundrect (at 0.95 0) (size 1.0 1.3) (layers "F.Cu" "F.Paste" "F.Mask") (roundrect_rratio 0.25) {net_clause("2")})')
 
@@ -204,7 +219,7 @@ def _get_footprint_extents(comp: ComponentInstance) -> tuple[float, float]:
     if "sot-223" in lib:
         return (6.5, 6.8)
     if "soic-8" in lib:
-        return (6.0, 7.0)
+        return (6.0, 5.2)
     if "tssop-8" in lib:
         return (4.0, 7.0)
     if "qfn-16" in lib:
@@ -360,14 +375,19 @@ def generate_pcb_sexpr(
             ref_y = -2.8
             val_y = 2.8
 
+        ref_x = getattr(comp, "ref_offset_x", 0.0) or 0.0
+        custom_ref_y = getattr(comp, "ref_offset_y", None)
+        if custom_ref_y is not None:
+            ref_y = custom_ref_y
+
         lines.append(f'  (footprint "{comp.footprint}" (layer "F.Cu")')
         lines.append(f'    (uuid "{fp_uuid}")')
         lines.append(f'    (at {px:.2f} {py:.2f} {rot:.1f})')
         lines.append('    (attr smd)' if "smd" in lib_low or "0805" in lib_low or "0603" in lib_low or "sot" in lib_low or "testpoint" in lib_low or "qfn" in lib_low else '    (attr through_hole)')
-        lines.append(f'    (fp_text reference "{comp.ref}" (at 0 {ref_y:.2f} 0) (layer "F.SilkS")')
+        lines.append(f'    (fp_text reference "{comp.ref}" (at {ref_x:.2f} {ref_y:.2f} 0) (layer "F.SilkS")')
         lines.append('      (effects (font (size 1.3 1.3) (thickness 0.16)))')
         lines.append('    )')
-        lines.append(f'    (fp_text value "{comp.value}" (at 0 {val_y:.2f} 0) (layer "F.SilkS")')
+        lines.append(f'    (fp_text value "{comp.value}" (at 0 {val_y:.2f} 0) (layer "F.Fab")')
         lines.append('      (effects (font (size 1.3 1.3) (thickness 0.16)))')
         lines.append('    )')
 

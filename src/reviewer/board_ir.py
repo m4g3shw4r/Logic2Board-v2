@@ -116,6 +116,7 @@ class Board:
     texts: list[Text] = field(default_factory=list)
     copper_oz: float = 1.0
     layer_count: int = 2
+    copper_layers: list[str] = field(default_factory=list)
     epsilon_r: float = 4.4
     has_ground_plane: bool = False
     fab: str | None = None

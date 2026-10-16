@@ -1721,3 +1721,18 @@
   applicability: {}
   citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 378, authority: 10}
 
+- id: montrose.emc.stackup.adjacent_image_plane
+  kind: constraint
+  basis: heuristic
+  domain: [emc]
+  payload:
+    quantity: stackup_missing_image_plane_count
+    op: "=="
+    limit: 0
+    rationale: "All signal routing layers must have an adjacent solid reference image plane (ground or power) to ensure controlled impedance and minimal loop radiation"
+  applicability:
+    all_of:
+      - {field: layer_count, op: ">=", value: 6}
+  citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 33, authority: 9}
+
+

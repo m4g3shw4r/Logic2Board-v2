@@ -1,4 +1,5 @@
 from .models import DesignProposal, SpiceResult, DesignSpec
+from .component_profiles import resolve_component_profile
 
 _ngspice_checked = False
 _ngspice_ok = False
@@ -33,7 +34,7 @@ def check_ngspice_available() -> tuple[bool, str]:
     return _ngspice_ok, _ngspice_error_msg
 
 
-def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool = False):
+def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, vref: float | None = None, dropout_v: float = 1.1, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_Ohm, u_um, u_uF, u_A
     import numpy as np
@@ -41,10 +42,10 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool 
     circuit = Circuit(f"LDO_{proposal.primary_ic_mpn}")
     vin_nominal = (spec.vin_min + spec.vin_max) / 2.0
     vout_target = spec.vout
-    vref = min(1.25, vout_target * 0.5)
+    vref_val = vref if (vref is not None and vref < vout_target) else min(1.25, vout_target * 0.5)
 
     circuit.V("input", "vin", circuit.gnd, vin_nominal@u_V)
-    circuit.V("ref", "vref", circuit.gnd, vref@u_V)
+    circuit.V("ref", "vref", circuit.gnd, vref_val@u_V)
 
     r2 = 10000.0
     r1 = max(1.0, r2 * (vout_target - vref) / vref)
@@ -81,7 +82,7 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool 
         proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout regulation within {max_dev*100:.2f}% (limit: 2%) across 0 to {i_max:.2f}A load")]
 
 
-def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, spice_debug: bool = False):
+def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, r_switch: float = 0.05, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -100,7 +101,7 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
                                pulse_width=ton@u_s, period=period@u_s,
                                rise_time=10@u_ns, fall_time=10@u_ns)
 
-    circuit.model("MySwitch", "SW", Ron=0.05, Roff=1e6, Vt=2.5)
+    circuit.model("MySwitch", "SW", Ron=r_switch, Roff=1e6, Vt=2.5)
     circuit.VoltageControlledSwitch("s1", "vin", "sw", "gate", circuit.gnd, model="MySwitch")
 
     circuit.model("MyDiode", "D", IS=1e-9, RS=0.01)
@@ -165,7 +166,7 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
         proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms, Vout={v_ss_mean:.2f}V")]
 
 
-def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, spice_debug: bool = False):
+def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, r_switch: float = 0.05, spice_debug: bool = False):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -187,7 +188,7 @@ def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500
     l_val = 22e-6
     circuit.L("1", "vin", "sw", l_val@u_H)
 
-    circuit.model("MySwitch", "SW", Ron=0.05, Roff=1e6, Vt=2.5)
+    circuit.model("MySwitch", "SW", Ron=r_switch, Roff=1e6, Vt=2.5)
     circuit.VoltageControlledSwitch("s1", "sw", circuit.gnd, "gate", circuit.gnd, model="MySwitch")
 
     circuit.model("MyDiode", "D", IS=1e-9, RS=0.01)
@@ -254,9 +255,16 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
     if not hasattr(proposal, "notes") or proposal.notes is None:
         proposal.notes = []
 
-    fsw = 500e3
+    profile = resolve_component_profile(
+        proposal.primary_ic_mpn,
+        topology=proposal.topology,
+        package=proposal.primary_ic_package,
+    )
+    fsw = profile.fsw_hz if profile.fsw_hz > 0 else 500e3
+    r_switch = profile.rds_on_ohm if profile.rds_on_ohm > 0 else 0.05
+
     if proposal.topology in ["buck", "boost"]:
-        note = "fsw assumed 500kHz; verify against datasheet"
+        note = f"fsw assumed {fsw/1e3:.0f}kHz ({profile.mpn_prefix}); Ron={r_switch:.2f}ohm"
         if note not in proposal.notes:
             proposal.notes.append(note)
 
@@ -272,17 +280,19 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
 
     try:
         if proposal.topology == "ldo":
-            _simulate_ldo(proposal, spec, spice_debug=spice_debug)
+            _simulate_ldo(proposal, spec, vref=profile.vref_v, dropout_v=profile.dropout_v, spice_debug=spice_debug)
         elif proposal.topology == "buck":
-            _simulate_buck(proposal, spec, fsw=fsw, spice_debug=spice_debug)
+            _simulate_buck(proposal, spec, fsw=fsw, r_switch=r_switch, spice_debug=spice_debug)
         elif proposal.topology == "boost":
-            _simulate_boost(proposal, spec, fsw=fsw, spice_debug=spice_debug)
+            _simulate_boost(proposal, spec, fsw=fsw, r_switch=r_switch, spice_debug=spice_debug)
         else:
             proposal.simulation_source = "deferred"
             proposal.simulation_verified = False
             proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Topology '{proposal.topology}' simulation not supported")]
     except Exception as exc:
         proposal.simulation_source = "deferred"
+        proposal.simulation_verified = False
+        proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Simulation diverged or failed: {exc}")]
         proposal.simulation_verified = False
         proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Simulation diverged or failed: {exc}")]
 

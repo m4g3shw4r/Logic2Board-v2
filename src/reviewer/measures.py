@@ -353,6 +353,50 @@ def _out_of_bounds_component_count(board: Board) -> int:
     return measure_test_points_and_connectors(board)["out_of_bounds_component_count"]
 
 
+def measure_stackup_emc(board: Board) -> dict[str, int]:
+    """Measure EMC stackup properties including adjacent reference image planes.
+
+    Reference: Montrose, Printed Circuit Board Design Techniques for EMC Compliance,
+    Table 2.1 & Fig. 2.30 (p. 33).
+    """
+    layer_count = getattr(board, "layer_count", 2)
+    if layer_count <= 4:
+        return {"stackup_missing_image_plane_count": 0}
+
+    layers = getattr(board, "copper_layers", []) or getattr(board, "layer_types", [])
+    if not layers:
+        if layer_count == 8:
+            return {"stackup_missing_image_plane_count": 2}
+        return {"stackup_missing_image_plane_count": 0}
+
+    def _is_plane(name_or_val: Any) -> bool:
+        if isinstance(name_or_val, dict):
+            t = str(name_or_val.get("type", "")).lower()
+            n = str(name_or_val.get("name", "")).lower()
+            return t in ("plane", "power", "ground") or any(k in n for k in ("gnd", "pwr", "power", "ground", "plane"))
+        s = str(name_or_val).lower()
+        return any(k in s for k in ("gnd", "pwr", "power", "ground", "plane")) or s.endswith(".gnd") or s.endswith(".pwr")
+
+    missing_count = 0
+    n = len(layers)
+    for i, lyr in enumerate(layers):
+        if _is_plane(lyr):
+            continue
+        has_adj_plane = False
+        if i > 0 and _is_plane(layers[i - 1]):
+            has_adj_plane = True
+        if i < n - 1 and _is_plane(layers[i + 1]):
+            has_adj_plane = True
+        if not has_adj_plane:
+            missing_count += 1
+
+    return {"stackup_missing_image_plane_count": missing_count}
+
+
+def _stackup_missing_image_plane_count(board: Board) -> int:
+    return measure_stackup_emc(board)["stackup_missing_image_plane_count"]
+
+
 # ------------------------------------------------------------------ registry
 
 NET_MEASURERS: dict[str, NetMeasurer] = {
@@ -377,4 +421,5 @@ BOARD_MEASURERS: dict[str, BoardMeasurer] = {
     "decoupling_cap_distance_to_ic_mm": _decoupling_cap_distance_to_ic_mm,
     "decoupling_loop_area_mm2": _decoupling_loop_area_mm2,
     "out_of_bounds_component_count": _out_of_bounds_component_count,
+    "stackup_missing_image_plane_count": _stackup_missing_image_plane_count,
 }

@@ -195,7 +195,7 @@ def board_from_ir(ir_board: IRBoard) -> Board:
                 actual_pad_pos = pad_pos or (0.0, 0.0)
 
             pad_pos_val = _obs_value(pad.position, None)
-            pad_rot = float(getattr(pad_pos_val, "rotation", 0.0) or rotation or 0.0)
+            pad_rot = float(getattr(pad, "rotation", 0.0) or getattr(pad_pos_val, "rotation", 0.0) or rotation or 0.0)
             pads_list.append(Pad(
                 number=str(pad_num or ""),
                 position_mm=actual_pad_pos,
@@ -229,8 +229,28 @@ def board_from_ir(ir_board: IRBoard) -> Board:
             ))
 
     # -------------------------------------------------- board-level fields
-    reviewer.layer_count = _count_copper_layers(ir_board.layers)
+    if getattr(ir_board, "copper_layers", None):
+        reviewer.copper_layers = list(ir_board.copper_layers)
+        reviewer.layer_count = max(2, len(ir_board.copper_layers))
+    else:
+        reviewer.layer_count = _count_copper_layers(ir_board.layers)
     reviewer.has_ground_plane = _has_ground_plane(ir_board.zones)
+
+    # ---------------------------------------------------- silkscreen texts
+    comp_by_ref = {c.ref: c for c in reviewer.components}
+    if getattr(ir_board, "silkscreen_texts", None):
+        for st in ir_board.silkscreen_texts:
+            txt_obj = Text(
+                text=st.text,
+                layer=st.layer,
+                height_mm=st.height_mm,
+                width_mm=st.width_mm,
+                stroke_width_mm=st.stroke_width_mm,
+                position_mm=(st.x, st.y),
+            )
+            reviewer.texts.append(txt_obj)
+            if st.text in comp_by_ref:
+                comp_by_ref[st.text].graphic_texts.append(txt_obj)
 
     # Fields the current IR does not carry. Defaults are disclosed, not
     # silent. Facts that depend on these may still resolve, but the
@@ -330,7 +350,8 @@ def board_from_kicad(path: Path | str) -> Board:
     if circuit.board is None:
         raise ValueError(f"{path}: no board data found")
     board = board_from_ir(circuit.board)
-    _extract_silkscreen(path, board)
+    if not board.texts:
+        _extract_silkscreen(path, board)
     return board
 
 
