@@ -389,11 +389,46 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
   - SMD assembly minimum pad pitch validation (`fab.assembly.min_pitch_mm`).
   - Minimum component package size check against fab capabilities (`fab.assembly.min_component_size`).
   - Panel and board maximum dimension verification (`fab.panelization.max_panel_mm`).
-- **Knowledge Sieve & Search Hardening (`src/knowledge/sieve.py`, `search.py`)**:
-  - Robust FTS5 query sanitizer (`sanitize_fts5_query`) preventing `sqlite3.OperationalError` on arbitrary natural language or symbol-heavy queries.
-  - Rejection of SPICE tabular printouts, odd-numbered homework solutions, and multi-line alphabetical index lists.
+
+### Phase 20 — Core Architectural Unification & System Plan-of-Record (POR) Engine
+*Tests: 529 active runnable passing (22 new tests in `tests/test_architectural_unification.py`)*
+- **Unified Board IR (`src/models/ir.py`, `src/kicad/reader.py`, `src/reviewer/kicad_adapter.py`)**:
+  - Direct pad rotation (`pad.rotation`), board copper layers (`copper_layers`), and unified silkscreen text modeling (`SilkscreenText`, `silkscreen_texts`).
+  - Unified reader eliminates double S-expression parsing between `src/kicad/reader.py` and `src/reviewer/kicad_adapter.py`.
+  - Multi-layer stackup image-plane EMC verification (`measure_stackup_emc` in `src/reviewer/measures.py`, registered in `DesignContext` and `books/_facts_seed.yaml` under `montrose.emc.stackup.adjacent_image_plane`).
+- **Component-Aware Electrical Profiles & SPICE (`src/propose/component_profiles.py`, `src/propose/simulate.py`)**:
+  - `ComponentProfile` models per-IC switching frequency, RDS(on), Vref, Iq, thermal resistance, and pin maps (e.g. `TPS54302`, `MC34063`, `MP1584`, `LM2596`, `MT3608`, `AMS1117`, `AP2112`).
+  - Wired into `verify_proposal` and simulation routines to generate genuinely distinct, IC-accurate waveforms while maintaining valid circuit convergence.
+- **BOM Scrubber & Design-for-Bring-Up (DFB) Injector (`src/emit/bom_scrubber.py`)**:
+  - `scrub_bom_passives`: Consolidates near-identical decoupling capacitors and normalizes footprints/values per Bogatin rules.
+  - `inject_dfb_features`: Injects test points with descriptive net labels (`TP_VIN`, `TP_VOUT`, `TP_GND`), bring-up isolation jumpers (`JP1`), and power status LEDs + current-limiting resistors (`D_PWR`, `R_LED`).
+- **Library Bridge Geometry & Provenance (`src/emit/library_bridge.py`)**:
+  - `get_verified_component_geometry`: Resolves real pin mappings, pad geometry, and footprints from `library/index.db`, `ComponentProfile`, or standard IPC-7351 fallbacks with explicit provenance tracking (`library_verified`, `component_profile`, `ipc7351_fallback`).
+- **System Plan of Record (POR) Multi-Block Engine (`src/emit/por.py`, `src/cli/main.py`)**:
+  - Declarative hardware system modeling (`SystemPOR`, `PowerRailSpec`, `McuBlockSpec`, `PeripheralBlockSpec`).
+  - Enforces power budget headroom (>= 20% margin), UART crossover collision detection, and I2C pullup validation.
+  - Multi-block layout synthesis places power stage, MCU, local decoupling caps (<= 3.5mm proximity), peripherals, and pullups with zero courtyard overlap.
+  - CLI subcommand: `l2b por <por.yaml> -o <output_dir>` with instant 4-gate automated verification.
+
+### Phase 21 — CLI Revamp & Turnkey Text-to-Gerber Pipeline (`build`, `plan`, `check`, `release`)
+*Tests: 549 active runnable passing (20 new tests in `tests/test_cli_revamp_and_pipeline.py`)*
+- **Deterministic Text-to-POR Intent Parser (`src/emit/intent.py`)**:
+  - Translates natural engineering descriptions (e.g. `"12V to 3.3V 1.5A buck with STM32 MCU, I2C BME280 sensor, and UART debug header for JLCPCB"`) into validated `SystemPOR` models.
+  - Automatically parses rails, selects topologies, detects MCUs and peripherals, and configures board dimensions.
+- **Bogatin Chapter 24 Turnkey Fab Release Packager (`src/emit/release.py`)**:
+  - In-memory vector generation of valid RS-274X Gerber layers (`.GTL`, `.GBL`, `.GTS`, `.GBS`, `.GTP`, `.GTO`, `.GBO`, `.GKO`) and Excellon NC Drill (`.DRL`) with tool tables.
+  - Generates `<Author>_Gerber_<BoardName>_<DateCode>.zip`, `<Author>_BOM_<BoardName>_<DateCode>.csv`, and `<Author>_PnP_<BoardName>_<DateCode>.csv`.
+  - Enforces the 6-rule release checklist: no spaces in filenames, consistent author prefix, required layers present, zero mechanical CAD clutter.
+- **Streamlined 7-Command CLI (`src/cli/main.py`, `docs/CLI.md`)**:
+  - `l2b build`: Turnkey single-command build (Text/POR -> Schematic -> PCB -> 4-Gate Verify -> Gerber/BOM/PnP Release).
+  - `l2b plan`: Architectural specification compiler and power budgeting engine.
+  - `l2b check`: Unified 4-gate verification scorecard (outline, reconcile, fab-check, review).
+  - `l2b release`: Turnkey manufacturing deliverable packager.
+  - Grouped namespaces: `l2b lib`, `l2b kb`, `l2b fab`.
+  - 100% backward compatibility preserved for all 36 legacy flat commands.
 
 ---
+
 
 ## Part 6 — Priority Directions
 

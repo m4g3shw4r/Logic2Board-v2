@@ -1254,9 +1254,574 @@ def cmd_por(args):
     print("=" * 60)
 
 
+def cmd_build(args):
+    import yaml
+    from src.emit.intent import parse_text_to_por
+    from src.emit.por import build_from_por_file, SystemPOR
+    from src.emit.release import package_fab_release
+
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    spec_or_por = getattr(args, "spec_or_por", None)
+    board_size = None
+    if getattr(args, "board_size", None):
+        parts = args.board_size.lower().replace("mm", "").split("x")
+        if len(parts) == 2:
+            board_size = (float(parts[0]), float(parts[1]))
+
+    por: SystemPOR | None = None
+
+    if spec_or_por:
+        p_path = Path(spec_or_por)
+        if p_path.is_file() and p_path.suffix.lower() in [".yaml", ".yml", ".json"]:
+            data = yaml.safe_load(p_path.read_text())
+            por = SystemPOR.model_validate(data)
+            if getattr(args, "name", None):
+                por.project_name = args.name
+            if getattr(args, "author", None):
+                por.author = args.author
+            if getattr(args, "fab", None):
+                por.target_fab = args.fab
+            if board_size:
+                por.board_size_mm = board_size
+        else:
+            por = parse_text_to_por(
+                text=spec_or_por,
+                project_name=getattr(args, "name", None) or "system_board",
+                author=getattr(args, "author", "L2B") or "L2B",
+                target_fab=getattr(args, "fab", None),
+                board_size_mm=board_size,
+            )
+    else:
+        vin = getattr(args, "vin", None) or 12.0
+        vout = getattr(args, "vout", None) or 3.3
+        iout = getattr(args, "iout", None) or 1.0
+        txt = f"{vin}V to {vout}V {iout}A {getattr(args, 'name', None) or 'system_board'}"
+        por = parse_text_to_por(
+            text=txt,
+            project_name=getattr(args, "name", None) or "system_board",
+            author=getattr(args, "author", "L2B") or "L2B",
+            target_fab=getattr(args, "fab", None),
+            board_size_mm=board_size,
+        )
+
+    # Save POR YAML in output dir
+    por_path = out_dir / f"{por.project_name}_por.yaml"
+    por_path.write_text(yaml.safe_dump(por.model_dump(mode="json"), sort_keys=False))
+
+    # Build schematic & PCB + 4-gate verification
+    res = build_from_por_file(por_path, out_dir)
+
+    # Package Bogatin Ch. 24 Fab Release Bundle
+    bundle = package_fab_release(
+        pcb_path=res.pcb_path,
+        output_dir=out_dir,
+        author=por.author,
+        project_name=por.project_name,
+    )
+
+    if getattr(args, "json", False):
+        summary = {
+            "name": res.name,
+            "release_name": res.release_name,
+            "por_path": str(por_path),
+            "schematic_path": str(res.schematic_path),
+            "pcb_path": str(res.pcb_path),
+            "gerber_zip": str(bundle.gerber_zip_path),
+            "bom_csv": str(bundle.bom_csv_path),
+            "pnp_csv": str(bundle.pnp_csv_path),
+            "verification": res.verification,
+            "release_checklist": {
+                "passed": bundle.checklist_passed,
+                "items": bundle.checklist_items,
+            },
+        }
+        print(json.dumps(summary, indent=2))
+        return
+
+    print("=" * 60)
+    print(f"L2B TURNKEY TEXT-TO-GERBER BUILD: {res.name}")
+    print(f"Release Name:     {res.release_name}")
+    print("=" * 60)
+    print(f"Output Directory: {out_dir.resolve()}")
+    print(f"POR Plan:         {por_path}")
+    print(f"Schematic:        {res.schematic_path}")
+    print(f"PCB Layout:       {res.pcb_path}")
+    print(f"Gerber ZIP:       {bundle.gerber_zip_path.name} ({bundle.gerber_zip_path.stat().st_size} bytes)")
+    print(f"BOM CSV:          {bundle.bom_csv_path.name}")
+    print(f"PnP CSV:          {bundle.pnp_csv_path.name}")
+    print("-" * 60)
+    print("5-GATE CDR & RELEASE VERIFICATION:")
+    v = res.verification
+    print(f"  - Outline:           [{v['outline']['status'].upper()}] (valid: {v['outline']['valid']})")
+    print(f"  - Reconcile:         [{v['reconcile']['status'].upper()}] ({v['reconcile']['matches']} matched, {v['reconcile']['errors']} errors)")
+    print(f"  - Fab Check:         [{('PASS' if v['fab_check']['passed'] else 'FAIL')}] {v['fab_check']['fab'].upper()} (${v['fab_check']['cost_usd']:.2f}, {v['fab_check']['lead_time_days']:.1f} days, {v['fab_check']['violations']} violations)")
+    print(f"  - Review:            [{v['review']['status']}] ({v['review']['passed']} passed, {v['review']['failed']} failed, {v['review']['unknown']} unknown)")
+    checklist_status = "PASS" if bundle.checklist_passed else "FAIL"
+    passed_items = sum(1 for passed in bundle.checklist_items.values() if passed)
+    print(f"  - Release Checklist: [{checklist_status}] ({passed_items}/{len(bundle.checklist_items)} Bogatin Ch. 24 rules passed)")
+    print("=" * 60)
+
+
+def cmd_plan(args):
+    import yaml
+    from src.emit.intent import parse_text_to_por
+    from src.emit.por import validate_system_por
+
+    text_spec = getattr(args, "text_spec", None)
+    if not text_spec:
+        vin = getattr(args, "vin", None) or 12.0
+        vout = getattr(args, "vout", None) or 3.3
+        iout = getattr(args, "iout", None) or 1.0
+        text_spec = f"{vin}V to {vout}V {iout}A"
+
+    board_size = None
+    if getattr(args, "board_size", None):
+        parts = args.board_size.lower().replace("mm", "").split("x")
+        if len(parts) == 2:
+            board_size = (float(parts[0]), float(parts[1]))
+
+    por = parse_text_to_por(
+        text=text_spec,
+        project_name=getattr(args, "name", None) or "system_plan",
+        author=getattr(args, "author", "L2B") or "L2B",
+        target_fab=getattr(args, "fab", None),
+        board_size_mm=board_size,
+    )
+
+    errs = validate_system_por(por)
+    if errs:
+        print(f"POR Validation Errors: {'; '.join(errs)}", file=sys.stderr)
+        sys.exit(1)
+
+    if getattr(args, "output", None):
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(yaml.safe_dump(por.model_dump(mode="json"), sort_keys=False))
+
+    if getattr(args, "json", False):
+        print(json.dumps(por.model_dump(mode="json"), indent=2))
+        return
+
+    print("=" * 60)
+    print(f"SYSTEM PLAN OF RECORD (POR): {por.project_name}")
+    print("=" * 60)
+    print(f"Author:     {por.author}")
+    print(f"Target Fab: {por.target_fab.upper()}")
+    print(f"Board Size: {por.board_size_mm[0]} mm x {por.board_size_mm[1]} mm")
+    print("-" * 60)
+    print("POWER RAILS:")
+    for r in por.rails:
+        print(f"  - [{r.name}] {r.vin_v}V -> {r.vout_v}V @ {r.max_current_a}A ({r.topology.upper()})")
+    print("-" * 60)
+    if por.mcu:
+        print(f"MCU: {por.mcu.ref} ({por.mcu.mpn}, {por.mcu.package}) on rail {por.mcu.vcc_rail} [{por.mcu.current_draw_a*1000:.0f}mA]")
+    else:
+        print("MCU: None")
+    print("-" * 60)
+    print(f"PERIPHERALS ({len(por.peripherals)}):")
+    for p in por.peripherals:
+        conn_str = ", ".join(f"{k}->{v}" for k, v in p.connections.items())
+        print(f"  - [{p.ref}] {p.name} ({p.interface}, {p.package}) on rail {p.vcc_rail} [{p.current_draw_a*1000:.0f}mA] ({conn_str})")
+    print("-" * 60)
+    total_draw = (por.mcu.current_draw_a if por.mcu else 0.0) + sum(p.current_draw_a for p in por.peripherals)
+    rail_max = por.rails[0].max_current_a if por.rails else 1.0
+    margin = (rail_max - total_draw) / rail_max * 100.0 if rail_max > 0 else 0.0
+    print(f"POWER BUDGET: Total Demand = {total_draw*1000:.1f}mA / Headroom Limit = {rail_max*0.8*1000:.1f}mA ({margin:.1f}% safety margin)")
+    if getattr(args, "output", None):
+        print(f"Saved POR file: {args.output}")
+    print("=" * 60)
+
+
+def cmd_check(args):
+    pcb_path = Path(args.board)
+    if not pcb_path.exists():
+        print(f"Error: PCB file not found at {pcb_path}", file=sys.stderr)
+        sys.exit(1)
+
+    c1 = read_file(pcb_path)
+
+    sch_path = None
+    if getattr(args, "sch", None):
+        sch_path = Path(args.sch)
+    else:
+        candidate = pcb_path.with_suffix(".kicad_sch")
+        if candidate.is_file():
+            sch_path = candidate
+
+    only = getattr(args, "only", "all")
+    results = {}
+
+    if only in ["all", "outline"]:
+        outline_res = validate_outline_engine(c1)
+        st = getattr(outline_res, "status", "unknown")
+        results["outline"] = {
+            "valid": st == "closed",
+            "status": st,
+            "edge_count": getattr(outline_res, "edge_count", 0),
+            "findings": len(getattr(outline_res, "findings", [])),
+        }
+
+    if only in ["all", "reconcile"]:
+        if sch_path and sch_path.is_file():
+            c2 = read_file(sch_path)
+            pcb_c = c1 if c1.board else (c2 if c2.board else c1)
+            sch_c = c2 if c2.schematic else (c1 if c1.schematic else c2)
+            circuit = Circuit(
+                ir_version="1.0.0",
+                units=pcb_c.units,
+                sources=pcb_c.sources + sch_c.sources,
+                schematic=sch_c.schematic,
+                board=pcb_c.board,
+                findings=[
+                    f
+                    for f in pcb_c.findings + sch_c.findings
+                    if f.code != "missing_design_side"
+                ],
+            )
+            rec_res = reconcile_engine(circuit)
+            st = getattr(rec_res, "status", "fail")
+            results["reconcile"] = {
+                "status": st,
+                "passed": st == "pass",
+                "findings": len(getattr(rec_res, "findings", [])),
+            }
+        else:
+            results["reconcile"] = {
+                "status": "skipped",
+                "message": "No schematic found to reconcile",
+            }
+
+    if only in ["all", "fab"]:
+        from src.fabs.db import load_fab
+        from src.fabs.checker import validate_board_against_fab
+
+        target_fab = getattr(args, "fab", "jlcpcb")
+        fab_profile = load_fab(target_fab)
+        res_fab = validate_board_against_fab(pcb_path, fab_profile)
+        results["fab_check"] = {
+            "fab": target_fab,
+            "passed": res_fab.passed,
+            "violations": len(res_fab.violations),
+            "cost_usd": res_fab.cost_usd,
+            "lead_time_days": res_fab.lead_time_days,
+            "details": res_fab.violations,
+        }
+
+
+    if only in ["all", "review"]:
+        from src.reviewer.report import generate_review_report
+        domain = getattr(args, "domain", "all")
+        dom_arg = None if domain == "all" else domain
+        report = generate_review_report(pcb_path, domain=dom_arg)
+        results["review"] = {
+            "status": "PASS" if report.failed_count == 0 else "FAIL",
+            "passed": report.passed_count,
+            "failed": report.failed_count,
+            "unknown": report.unknown_count,
+        }
+
+    if getattr(args, "json", False):
+        print(json.dumps(results, indent=2))
+        return
+
+    print("=" * 60)
+    print(f"CDR VERIFICATION SCORECARD: {pcb_path.name}")
+    print("=" * 60)
+    for gate, data in results.items():
+        st = str(data.get("status", "DONE")).upper()
+        print(f"[{gate.upper():<12}] -> [{st}] {json.dumps(data)}")
+    print("=" * 60)
+
+
+
+def cmd_release(args):
+    from src.emit.release import package_fab_release
+
+    pcb_path = Path(args.board)
+    if not pcb_path.exists():
+        print(f"Error: PCB file not found at {pcb_path}", file=sys.stderr)
+        sys.exit(1)
+
+    out_dir = Path(args.output_dir)
+    bundle = package_fab_release(
+        pcb_path=pcb_path,
+        output_dir=out_dir,
+        author=getattr(args, "author", "L2B") or "L2B",
+        project_name=getattr(args, "name", None),
+    )
+
+    if getattr(args, "json", False):
+        summary = {
+            "project_name": bundle.project_name,
+            "author": bundle.author,
+            "date_code": bundle.date_code,
+            "gerber_zip": str(bundle.gerber_zip_path),
+            "bom_csv": str(bundle.bom_csv_path),
+            "pnp_csv": str(bundle.pnp_csv_path),
+            "gerber_files": bundle.gerber_files,
+            "checklist": {
+                "passed": bundle.checklist_passed,
+                "items": bundle.checklist_items,
+            },
+        }
+        print(json.dumps(summary, indent=2))
+        return
+
+    print("=" * 60)
+    print(f"TURNKEY FAB RELEASE DELIVERABLES: {bundle.project_name}")
+    print("=" * 60)
+    print(f"Gerber & Drill ZIP: {bundle.gerber_zip_path.name} ({bundle.gerber_zip_path.stat().st_size} bytes)")
+    print(f"BOM CSV:            {bundle.bom_csv_path.name}")
+    print(f"PnP Centroid CSV:   {bundle.pnp_csv_path.name}")
+    print(f"Gerber Layers:      {', '.join(bundle.gerber_files)}")
+    print("-" * 60)
+    st = "PASS" if bundle.checklist_passed else "FAIL"
+    passed_items = sum(1 for p in bundle.checklist_items.values() if p)
+    print(f"BOGATIN CH. 24 RELEASE CHECKLIST: [{st}] ({passed_items}/{len(bundle.checklist_items)} passed)")
+    for rule, passed in bundle.checklist_items.items():
+        mark = "✓" if passed else "✗"
+        print(f"  [{mark}] {rule}")
+    print("=" * 60)
+
+
+def _add_lib_subcommands(subparsers):
+    p_acq = subparsers.add_parser("acquire", help="Acquire component")
+    p_acq.add_argument("mpn", help="Manufacturer Part Number")
+    p_acq.add_argument("--source", default="easyeda", choices=["easyeda", "manual"], help="Acquisition source")
+    p_acq.add_argument("--root", default="library", help="Library root directory")
+    p_acq.add_argument("--download-pdf", action="store_true", default=True, help="Download PDF datasheet")
+    p_acq.add_argument("--json", action="store_true", help="JSON output")
+    p_acq.set_defaults(func=cmd_lib_acquire)
+
+    p_list = subparsers.add_parser("list", help="List acquired library parts")
+    p_list.add_argument("--db", default="library/index.db", help="Library index database path")
+    p_list.add_argument("--json", action="store_true", help="JSON output")
+    p_list.set_defaults(func=cmd_lib_list)
+
+    p_show = subparsers.add_parser("show", help="Show component details")
+    p_show.add_argument("mpn", help="Manufacturer Part Number")
+    p_show.add_argument("--db", default="library/index.db", help="Library index database path")
+    p_show.add_argument("--json", action="store_true", help="JSON output")
+    p_show.set_defaults(func=cmd_lib_show)
+
+    p_search = subparsers.add_parser("search", help="Search library")
+    p_search.add_argument("query", help="Search query")
+    p_search.add_argument("--db", default="library/index.db", help="Library index database path")
+    p_search.add_argument("--limit", type=int, default=20, help="Result limit")
+    p_search.add_argument("--json", action="store_true", help="JSON output")
+    p_search.set_defaults(func=cmd_lib_search)
+
+    p_verify = subparsers.add_parser("verify", help="Verify library part")
+    p_verify.add_argument("mpn", help="Manufacturer Part Number")
+    p_verify.add_argument("--root", default="library", help="Library root directory")
+    p_verify.add_argument("--json", action="store_true", help="JSON output")
+    p_verify.set_defaults(func=cmd_lib_verify)
+
+    p_remove = subparsers.add_parser("remove", help="Remove library part")
+    p_remove.add_argument("mpn", help="Manufacturer Part Number")
+    p_remove.add_argument("--root", default="library", help="Library root directory")
+    p_remove.add_argument("--json", action="store_true", help="JSON output")
+    p_remove.set_defaults(func=cmd_lib_remove)
+
+    p_export = subparsers.add_parser("export", help="Export library part")
+    p_export.add_argument("mpn", help="Manufacturer Part Number")
+    p_export.add_argument("-o", "--output", required=True, help="Destination directory")
+    p_export.add_argument("--root", default="library", help="Library root directory")
+    p_export.add_argument("--json", action="store_true", help="JSON output")
+    p_export.set_defaults(func=cmd_lib_export)
+
+    p_rebuild = subparsers.add_parser("rebuild-index", help="Rebuild library index")
+    p_rebuild.add_argument("--root", default="library", help="Library root directory")
+    p_rebuild.add_argument("--db", default="library/index.db", help="Library index database path")
+    p_rebuild.add_argument("--json", action="store_true", help="JSON output")
+    p_rebuild.set_defaults(func=cmd_lib_rebuild_index)
+
+    p_source = subparsers.add_parser("source", help="Search distributor pricing")
+    p_source.add_argument("query", help="Search query")
+    p_source.add_argument("--distributors", nargs="+", default=["mouser", "digikey", "lcsc", "element14"], help="Distributors")
+    p_source.add_argument("--min-qty", type=int, default=1, help="Minimum quantity")
+    p_source.add_argument("--in-stock-only", action="store_true", help="In stock only")
+    p_source.add_argument("--sort", choices=["price", "stock"], default="price", help="Sort order")
+    p_source.add_argument("--cache-only", action="store_true", help="Cache only")
+    p_source.add_argument("--limit", type=int, default=5, help="Result limit")
+    p_source.add_argument("--json", action="store_true", help="JSON output")
+    p_source.set_defaults(func=cmd_source)
+
+    p_convert = subparsers.add_parser("convert", help="Convert EasyEDA JSON")
+    p_convert.add_argument("input_file", help="Input JSON file or LCSC part number")
+    p_convert.add_argument("-o", "--out", dest="output_dir", default=".", help="Output directory")
+    p_convert.add_argument("--name", default=None, help="Target name")
+    p_convert.add_argument("--format", default="kicad", choices=["kicad"], help="Output format")
+    p_convert.set_defaults(func=cmd_convert)
+
+
+def _add_kb_subcommands(subparsers):
+    p_lookup = subparsers.add_parser("search", help="Search knowledge base")
+    p_lookup.add_argument("query", help="Query string")
+    p_lookup.add_argument("--limit", type=int, default=5, help="Result limit")
+    p_lookup.add_argument("--related-limit", type=int, default=3, help="Max related chunks per hit")
+    p_lookup.add_argument("--min-score", type=float, default=0.0, help="Minimum score")
+    p_lookup.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_lookup.add_argument("--json", action="store_true", help="JSON output")
+    p_lookup.add_argument("--full", action="store_true", help="Show full text")
+    p_lookup.set_defaults(func=cmd_lookup)
+
+    p_lookup2 = subparsers.add_parser("lookup", help="Lookup knowledge base")
+    p_lookup2.add_argument("query", help="Query string")
+    p_lookup2.add_argument("--limit", type=int, default=5, help="Result limit")
+    p_lookup2.add_argument("--related-limit", type=int, default=3, help="Max related chunks per hit")
+    p_lookup2.add_argument("--min-score", type=float, default=0.0, help="Minimum score")
+    p_lookup2.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_lookup2.add_argument("--json", action="store_true", help="JSON output")
+    p_lookup2.add_argument("--full", action="store_true", help="Show full text")
+    p_lookup2.set_defaults(func=cmd_lookup)
+
+    p_books = subparsers.add_parser("books", help="List books in knowledge base")
+    p_books.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_books.add_argument("--json", action="store_true", help="JSON output")
+    p_books.set_defaults(func=cmd_books)
+
+    p_upd = subparsers.add_parser("update", help="Update knowledge base")
+    p_upd.add_argument("--books", default="books", help="Path to books directory")
+    p_upd.add_argument("--db", default="data/knowledge.db", help="Path to database")
+    p_upd.add_argument("--full", action="store_true", help="Force re-ingestion")
+    p_upd.add_argument("--force", action="store_true", help="Force re-ingestion")
+    p_upd.add_argument("--json", action="store_true", help="JSON output")
+    p_upd.set_defaults(func=cmd_update_kb)
+
+    p_kblist = subparsers.add_parser("list", help="List sources in knowledge base")
+    p_kblist.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kblist.add_argument("--json", action="store_true", help="JSON output")
+    p_kblist.set_defaults(func=cmd_kb_list)
+
+    p_kbrem = subparsers.add_parser("remove", help="Remove source from knowledge base")
+    p_kbrem.add_argument("source", help="Source identifier or file path")
+    p_kbrem.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbrem.add_argument("--json", action="store_true", help="JSON output")
+    p_kbrem.set_defaults(func=cmd_kb_remove)
+
+    p_kbconf = subparsers.add_parser("conflicts", help="Detect rule conflicts")
+    p_kbconf.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbconf.add_argument("--limit", type=int, default=20, help="Max conflicts")
+    p_kbconf.add_argument("--json", action="store_true", help="JSON output")
+    p_kbconf.set_defaults(func=cmd_kb_conflicts)
+
+    p_kbinfo = subparsers.add_parser("info", help="Knowledge base statistics")
+    p_kbinfo.add_argument("--db", default="data/knowledge.db", help="Database path")
+    p_kbinfo.add_argument("--json", action="store_true", help="JSON output")
+    p_kbinfo.set_defaults(func=cmd_kb_info)
+
+
+def _add_fab_subcommands(subparsers):
+    p_fabs = subparsers.add_parser("list", help="List supported PCB fabs")
+    p_fabs.add_argument("--json", action="store_true", help="JSON output")
+    p_fabs.set_defaults(func=cmd_fabs)
+
+    p_show = subparsers.add_parser("show", help="Show fab capabilities")
+    p_show.add_argument("fab", help="Fab key (e.g. jlcpcb, pcbway)")
+    p_show.add_argument("--json", action="store_true", help="JSON output")
+    p_show.set_defaults(func=cmd_fab_show)
+
+    p_chk = subparsers.add_parser("check", help="Check board against fab")
+    p_chk.add_argument("board", help="KiCad PCB file path")
+    p_chk.add_argument("--fab", default="jlcpcb", help="Target fab")
+    p_chk.add_argument("--json", action="store_true", help="JSON output")
+    p_chk.set_defaults(func=cmd_fab_check)
+
+    p_cmp = subparsers.add_parser("compare", help="Compare fab costs")
+    p_cmp.add_argument("board", help="KiCad PCB file path")
+    p_cmp.add_argument("--qty", type=int, default=5, help="Batch quantity")
+    p_cmp.add_argument("--json", action="store_true", help="JSON output")
+    p_cmp.set_defaults(func=cmd_fab_compare)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Logic2Board CLI")
+    parser = argparse.ArgumentParser(
+        description="Logic2Board — Autonomous Text-to-PCB Design & Verification Engine",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Core Streamlined Workflow:
+  l2b build      Turnkey text/POR-to-Gerber release pipeline (Schematic + PCB + 4 Gates + Gerbers)
+  l2b plan       Compile, validate, and budget multi-block system architectures (POR)
+  l2b check      Unified 4-gate verification scorecard (outline, reconcile, fab, review)
+  l2b release    Package Bogatin Ch. 24 Gerber ZIP, BOM CSV, and PnP centroid CSV
+  l2b lib        Component library management (acquire, list, search, show, export)
+  l2b kb         Literature knowledge base queries and updates
+  l2b fab        PCB manufacturer capability checks and comparisons
+""",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # -------------------------------------------------------------------------
+    # Streamlined 7 Core Commands
+    # -------------------------------------------------------------------------
+    # build
+    p_build = subparsers.add_parser("build", help="Turnkey single-command build (Text/POR -> Schematic -> PCB -> 4-Gate Verify -> Gerber/BOM/PnP Release)")
+    p_build.add_argument("spec_or_por", nargs="?", default=None, help="Text specification or path to por.yaml")
+    p_build.add_argument("-o", "--output-dir", required=True, help="Output directory")
+    p_build.add_argument("--vin", type=float, default=None, help="Input voltage (V)")
+    p_build.add_argument("--vout", type=float, default=None, help="Output voltage (V)")
+    p_build.add_argument("--iout", type=float, default=None, help="Output current (A)")
+    p_build.add_argument("--fab", default="jlcpcb", help="Target PCB manufacturer")
+    p_build.add_argument("--author", default="L2B", help="Author tag for release")
+    p_build.add_argument("--name", default=None, help="Project name")
+    p_build.add_argument("--board-size", default=None, help="Board dimensions WxH (e.g. 65x45)")
+    p_build.add_argument("--json", action="store_true", help="JSON output")
+    p_build.set_defaults(func=cmd_build)
+
+    # plan
+    p_plan = subparsers.add_parser("plan", help="Compile and validate system Plan of Record (POR)")
+    p_plan.add_argument("text_spec", nargs="?", default=None, help="Text specification")
+    p_plan.add_argument("-o", "--output", default=None, help="Output por.yaml path")
+    p_plan.add_argument("--vin", type=float, default=None, help="Input voltage (V)")
+    p_plan.add_argument("--vout", type=float, default=None, help="Output voltage (V)")
+    p_plan.add_argument("--iout", type=float, default=None, help="Output current (A)")
+    p_plan.add_argument("--fab", default="jlcpcb", help="Target PCB manufacturer")
+    p_plan.add_argument("--author", default="L2B", help="Author tag")
+    p_plan.add_argument("--name", default="system_plan", help="Project name")
+    p_plan.add_argument("--board-size", default=None, help="Board dimensions WxH")
+    p_plan.add_argument("--json", action="store_true", help="JSON output")
+    p_plan.set_defaults(func=cmd_plan)
+
+    # check
+    p_check = subparsers.add_parser("check", help="Unified 4-gate verification (outline, reconcile, fab-check, review)")
+    p_check.add_argument("board", help="KiCad PCB file path")
+    p_check.add_argument("--sch", default=None, help="KiCad schematic file path")
+    p_check.add_argument("--fab", default="jlcpcb", help="Target PCB manufacturer")
+    p_check.add_argument("--domain", choices=["si", "emc", "power", "thermal", "dfm", "all"], default="all")
+    p_check.add_argument("--only", choices=["all", "outline", "reconcile", "fab", "review"], default="all")
+    p_check.add_argument("--json", action="store_true", help="JSON output")
+    p_check.set_defaults(func=cmd_check)
+
+    # release
+    p_release = subparsers.add_parser("release", help="Package Bogatin Ch. 24 Gerber ZIP, BOM CSV, and PnP CSV")
+    p_release.add_argument("board", help="KiCad PCB file path")
+    p_release.add_argument("-o", "--output-dir", required=True, help="Output directory")
+    p_release.add_argument("--author", default="L2B", help="Author tag")
+    p_release.add_argument("--name", default=None, help="Project name")
+    p_release.add_argument("--json", action="store_true", help="JSON output")
+    p_release.set_defaults(func=cmd_release)
+
+    # lib (grouped namespace)
+    p_lib = subparsers.add_parser("lib", help="Component library commands (acquire, list, search, show, etc.)")
+    lib_subs = p_lib.add_subparsers(dest="lib_action", required=True)
+    _add_lib_subcommands(lib_subs)
+
+    # kb (grouped namespace)
+    p_kb = subparsers.add_parser("kb", help="Knowledge base commands (search, lookup, books, update, etc.)")
+    kb_subs = p_kb.add_subparsers(dest="kb_action", required=True)
+    _add_kb_subcommands(kb_subs)
+
+    # fab (grouped namespace)
+    p_fab = subparsers.add_parser("fab", help="Fabrication manufacturer commands (list, show, check, compare)")
+    fab_subs = p_fab.add_subparsers(dest="fab_action", required=True)
+    _add_fab_subcommands(fab_subs)
+
+    # -------------------------------------------------------------------------
+    # Legacy Flat Subcommands (100% Backward-Compatible)
+    # -------------------------------------------------------------------------
 
     # lookup
     p_lookup = subparsers.add_parser("lookup", help="Search knowledge base")

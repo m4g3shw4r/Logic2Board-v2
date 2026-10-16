@@ -1,0 +1,641 @@
+"""Turnkey Fab Release Packager (Bogatin Ch. 24 Compliance).
+
+Packages the three primary manufacturing deliverables required by Bogatin Chapter 24:
+1. RS-274X Gerber & Excellon NC Drill ZIP (<Author>_Gerber_<BoardName>_<DateCode>.zip)
+2. Bill of Materials CSV (<Author>_BOM_<BoardName>_<DateCode>.csv)
+3. Pick-and-Place Centroid CSV (<Author>_PnP_<BoardName>_<DateCode>.csv)
+with strict naming rules and a 6-item release checklist verifier.
+"""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass, field
+import datetime
+import io
+import math
+from pathlib import Path
+import re
+from typing import Any
+import zipfile
+
+from src.emit.circuit import SynthesizedCircuit
+from src.kicad.reader import read_file
+from src.models.ir import Board, Footprint, Pad, Track, Via
+
+
+@dataclass
+class FabReleaseBundle:
+    project_name: str
+    author: str
+    date_code: str
+    gerber_zip_path: Path
+    bom_csv_path: Path
+    pnp_csv_path: Path
+    gerber_files: list[str] = field(default_factory=list)
+    checklist_passed: bool = False
+    checklist_items: dict[str, bool] = field(default_factory=dict)
+
+
+def _sanitize_name(name: str) -> str:
+    """Sanitize identifier by replacing spaces and invalid characters with underscores."""
+    s = re.sub(r"[^A-Za-z0-9_-]+", "_", name.strip())
+    return s.strip("_") or "board"
+
+
+def _val(obs: Any, default: Any = None) -> Any:
+    """Extract inner value from an Observation[T] or plain value."""
+    if obs is None:
+        return default
+    if hasattr(obs, "value"):
+        return obs.value if obs.value is not None else default
+    return obs
+
+
+def _pt(obs: Any) -> tuple[float, float]:
+    """Extract (x, y) coordinates from an Observation[Point] or Point."""
+    p = _val(obs)
+    if p is None:
+        return (0.0, 0.0)
+    return (float(getattr(p, "x", 0.0)), float(getattr(p, "y", 0.0)))
+
+
+def _format_gerber_coord(mm: float) -> str:
+    """Format mm coordinate to 4.6 integer format (1 mm = 1,000,000 units)."""
+    val = int(round(mm * 1_000_000))
+    return f"{val:010d}" if val >= 0 else f"-{abs(val):09d}"
+
+
+def _format_excellon_coord(mm: float) -> str:
+    """Format mm coordinate for Excellon NC Drill in mm."""
+    return f"{mm:.3f}"
+
+
+def _generate_rs274x_header(layer_name: str) -> list[str]:
+    return [
+        "G04 Standard RS-274X Gerber File*",
+        f"G04 Layer: {layer_name}*",
+        "%FSLAX46Y46*%",
+        "%MOMM*%",
+        "%LPD*%",
+    ]
+
+
+def _generate_gerber_copper(
+    board: Board,
+    layer: str,
+    aperture_map: dict[str, str],
+    aperture_defs: list[str],
+) -> str:
+    """Generate RS-274X copper layer (.GTL or .GBL)."""
+    lines = _generate_rs274x_header(layer)
+    body_lines: list[str] = []
+
+    # 1. Pads
+    for fp in board.footprints:
+        fx, fy = _pt(fp.position)
+        fp_rot_raw = _val(getattr(fp, "rotation", 0.0), 0.0)
+        if isinstance(fp_rot_raw, (int, float)):
+            f_rot = math.radians(fp_rot_raw)
+        else:
+            pt_val = _val(fp.position)
+            f_rot = math.radians(getattr(pt_val, "rotation", 0.0) or 0.0)
+
+        cos_f = math.cos(f_rot)
+        sin_f = math.sin(f_rot)
+
+        for pad in fp.pads:
+            layers = _val(pad.layers, [])
+            if layer not in layers and "*.Cu" not in layers:
+                continue
+
+            px_rel, py_rel = _pt(pad.position)
+            pad_x = fx + px_rel * cos_f - py_rel * sin_f
+            pad_y = fy + px_rel * sin_f + py_rel * cos_f
+
+            sz = _val(pad.size)
+            w = float(getattr(sz, "x", 1.0) if sz else 1.0)
+            h = float(getattr(sz, "y", 1.0) if sz else 1.0)
+            shape = str(_val(pad.shape, "rect")).lower()
+
+            if shape in ["circle", "round", "oval"] and abs(w - h) < 1e-3:
+                key = f"C_{w:.4f}"
+                if key not in aperture_map:
+                    d_code = f"D{len(aperture_map) + 10}"
+                    aperture_map[key] = d_code
+                    aperture_defs.append(f"%AD{d_code}C,{w:.4f}*%")
+                body_lines.append(f"{aperture_map[key]}*")
+                body_lines.append(f"X{_format_gerber_coord(pad_x)}Y{_format_gerber_coord(pad_y)}D03*")
+            else:
+                key = f"R_{w:.4f}_{h:.4f}"
+                if key not in aperture_map:
+                    d_code = f"D{len(aperture_map) + 10}"
+                    aperture_map[key] = d_code
+                    aperture_defs.append(f"%AD{d_code}R,{w:.4f}X{h:.4f}*%")
+                body_lines.append(f"{aperture_map[key]}*")
+                body_lines.append(f"X{_format_gerber_coord(pad_x)}Y{_format_gerber_coord(pad_y)}D03*")
+
+    # 2. Vias
+    for via in board.vias:
+        pos_x, pos_y = _pt(via.position)
+        dia = float(_val(via.size, getattr(via, "diameter_mm", 0.6)) or 0.6)
+        key = f"C_{dia:.4f}"
+        if key not in aperture_map:
+            d_code = f"D{len(aperture_map) + 10}"
+            aperture_map[key] = d_code
+            aperture_defs.append(f"%AD{d_code}C,{dia:.4f}*%")
+        body_lines.append(f"{aperture_map[key]}*")
+        body_lines.append(f"X{_format_gerber_coord(pos_x)}Y{_format_gerber_coord(pos_y)}D03*")
+
+    # 3. Tracks
+    for track in board.tracks:
+        track_layer = _val(track.layer, "")
+        if track_layer != layer:
+            continue
+        sx, sy = _pt(track.start)
+        ex, ey = _pt(track.end)
+        w = float(_val(track.width, getattr(track, "width_mm", 0.25)) or 0.25)
+        key = f"C_{w:.4f}"
+        if key not in aperture_map:
+            d_code = f"D{len(aperture_map) + 10}"
+            aperture_map[key] = d_code
+            aperture_defs.append(f"%AD{d_code}C,{w:.4f}*%")
+        body_lines.append(f"{aperture_map[key]}*")
+        body_lines.append(f"X{_format_gerber_coord(sx)}Y{_format_gerber_coord(sy)}D02*")
+        body_lines.append(f"X{_format_gerber_coord(ex)}Y{_format_gerber_coord(ey)}D01*")
+
+    # 4. Zones / Fills
+    for zone in board.zones:
+        zone_layers_raw = _val(getattr(zone, "layers", None), []) or []
+        if isinstance(zone_layers_raw, str):
+            zone_layers = [zone_layers_raw]
+        else:
+            zone_layers = list(zone_layers_raw)
+        if layer not in zone_layers and "*.Cu" not in zone_layers:
+            continue
+        polygon = getattr(zone, "polygon", []) or []
+        if not polygon:
+            continue
+        body_lines.append("G36*")
+        p0_x, p0_y = _pt(polygon[0])
+        body_lines.append(f"X{_format_gerber_coord(p0_x)}Y{_format_gerber_coord(p0_y)}D02*")
+        for pt in polygon[1:]:
+            px, py = _pt(pt)
+            body_lines.append(f"X{_format_gerber_coord(px)}Y{_format_gerber_coord(py)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(p0_x)}Y{_format_gerber_coord(p0_y)}D01*")
+        body_lines.append("G37*")
+
+    body_lines.append("M02*")
+    return "\n".join(lines + aperture_defs + body_lines) + "\n"
+
+
+def _generate_gerber_mask(board: Board, layer: str, is_top: bool) -> str:
+    """Generate Soldermask layer (.GTS or .GBS)."""
+    lines = _generate_rs274x_header(layer)
+    aperture_map: dict[str, str] = {}
+    aperture_defs: list[str] = []
+    body_lines: list[str] = []
+
+    target_cu = "F.Cu" if is_top else "B.Cu"
+
+    for fp in board.footprints:
+        fx, fy = _pt(fp.position)
+        fp_rot_raw = _val(getattr(fp, "rotation", 0.0), 0.0)
+        if isinstance(fp_rot_raw, (int, float)):
+            f_rot = math.radians(fp_rot_raw)
+        else:
+            pt_val = _val(fp.position)
+            f_rot = math.radians(getattr(pt_val, "rotation", 0.0) or 0.0)
+
+        cos_f = math.cos(f_rot)
+        sin_f = math.sin(f_rot)
+
+        for pad in fp.pads:
+            layers = _val(pad.layers, [])
+            if target_cu not in layers and "*.Cu" not in layers:
+                continue
+
+            px_rel, py_rel = _pt(pad.position)
+            pad_x = fx + px_rel * cos_f - py_rel * sin_f
+            pad_y = fy + px_rel * sin_f + py_rel * cos_f
+
+            sz = _val(pad.size)
+            w = float(getattr(sz, "x", 1.0) if sz else 1.0) + 0.1
+            h = float(getattr(sz, "y", 1.0) if sz else 1.0) + 0.1
+            shape = str(_val(pad.shape, "rect")).lower()
+
+            if shape in ["circle", "round", "oval"] and abs(w - h) < 1e-3:
+                key = f"C_{w:.4f}"
+                if key not in aperture_map:
+                    d_code = f"D{len(aperture_map) + 10}"
+                    aperture_map[key] = d_code
+                    aperture_defs.append(f"%AD{d_code}C,{w:.4f}*%")
+                body_lines.append(f"{aperture_map[key]}*")
+                body_lines.append(f"X{_format_gerber_coord(pad_x)}Y{_format_gerber_coord(pad_y)}D03*")
+            else:
+                key = f"R_{w:.4f}_{h:.4f}"
+                if key not in aperture_map:
+                    d_code = f"D{len(aperture_map) + 10}"
+                    aperture_map[key] = d_code
+                    aperture_defs.append(f"%AD{d_code}R,{w:.4f}X{h:.4f}*%")
+                body_lines.append(f"{aperture_map[key]}*")
+                body_lines.append(f"X{_format_gerber_coord(pad_x)}Y{_format_gerber_coord(pad_y)}D03*")
+
+    body_lines.append("M02*")
+    return "\n".join(lines + aperture_defs + body_lines) + "\n"
+
+
+def _generate_gerber_paste(board: Board, layer: str) -> str:
+    """Generate Solder Paste layer (.GTP) for SMD pads."""
+    lines = _generate_rs274x_header(layer)
+    aperture_map: dict[str, str] = {}
+    aperture_defs: list[str] = []
+    body_lines: list[str] = []
+
+    for fp in board.footprints:
+        fx, fy = _pt(fp.position)
+        fp_rot_raw = _val(getattr(fp, "rotation", 0.0), 0.0)
+        if isinstance(fp_rot_raw, (int, float)):
+            f_rot = math.radians(fp_rot_raw)
+        else:
+            pt_val = _val(fp.position)
+            f_rot = math.radians(getattr(pt_val, "rotation", 0.0) or 0.0)
+
+        cos_f = math.cos(f_rot)
+        sin_f = math.sin(f_rot)
+
+        for pad in fp.pads:
+            layers = _val(pad.layers, [])
+            pad_type = str(_val(pad.type, "smd")).lower()
+            if "F.Cu" not in layers or "*.Cu" in layers or pad_type in ["thru_hole", "np_thru_hole"]:
+                continue
+
+            px_rel, py_rel = _pt(pad.position)
+            pad_x = fx + px_rel * cos_f - py_rel * sin_f
+            pad_y = fy + px_rel * sin_f + py_rel * cos_f
+
+            sz = _val(pad.size)
+            w = float(getattr(sz, "x", 1.0) if sz else 1.0)
+            h = float(getattr(sz, "y", 1.0) if sz else 1.0)
+            key = f"R_{w:.4f}_{h:.4f}"
+            if key not in aperture_map:
+                d_code = f"D{len(aperture_map) + 10}"
+                aperture_map[key] = d_code
+                aperture_defs.append(f"%AD{d_code}R,{w:.4f}X{h:.4f}*%")
+            body_lines.append(f"{aperture_map[key]}*")
+            body_lines.append(f"X{_format_gerber_coord(pad_x)}Y{_format_gerber_coord(pad_y)}D03*")
+
+    body_lines.append("M02*")
+    return "\n".join(lines + aperture_defs + body_lines) + "\n"
+
+
+def _generate_gerber_silkscreen(board: Board, layer: str, is_top: bool) -> str:
+    """Generate Silkscreen Overlay layer (.GTO or .GBO)."""
+    lines = _generate_rs274x_header(layer)
+    aperture_map: dict[str, str] = {}
+    aperture_defs: list[str] = []
+    body_lines: list[str] = []
+
+    stroke_code = "D10"
+    aperture_map["stroke"] = stroke_code
+    aperture_defs.append(f"%AD{stroke_code}C,0.1500*%")
+    body_lines.append(f"{stroke_code}*")
+
+    target_silk = "F.SilkS" if is_top else "B.SilkS"
+
+    # Silkscreen texts
+    for st in board.silkscreen_texts:
+        if st.layer != target_silk:
+            continue
+        w = st.width_mm or 1.0
+        h = st.height_mm or 1.0
+        x1 = st.x - w / 2.0
+        x2 = st.x + w / 2.0
+        y1 = st.y - h / 2.0
+        y2 = st.y + h / 2.0
+        body_lines.append(f"X{_format_gerber_coord(x1)}Y{_format_gerber_coord(y1)}D02*")
+        body_lines.append(f"X{_format_gerber_coord(x2)}Y{_format_gerber_coord(y1)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(x2)}Y{_format_gerber_coord(y2)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(x1)}Y{_format_gerber_coord(y2)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(x1)}Y{_format_gerber_coord(y1)}D01*")
+
+    # Footprint body center marks
+    for fp in board.footprints:
+        fp_layer = str(_val(fp.layer, "F.Cu"))
+        if ("F" in fp_layer and not is_top) or ("B" in fp_layer and is_top):
+            continue
+        fx, fy = _pt(fp.position)
+        body_lines.append(f"X{_format_gerber_coord(fx - 0.5)}Y{_format_gerber_coord(fy)}D02*")
+        body_lines.append(f"X{_format_gerber_coord(fx + 0.5)}Y{_format_gerber_coord(fy)}D01*")
+
+    body_lines.append("M02*")
+    return "\n".join(lines + aperture_defs + body_lines) + "\n"
+
+
+def _generate_gerber_outline(board: Board) -> str:
+    """Generate Board Outline / Keepout layer (.GKO) from Edge.Cuts."""
+    lines = _generate_rs274x_header("Edge.Cuts")
+    aperture_defs = ["%ADD10C,0.1000*%"]
+    body_lines = ["D10*"]
+
+    # Gather outline segments
+    outline_segments = getattr(board, "outline", []) or []
+    if outline_segments:
+        for seg in outline_segments:
+            sx, sy = _pt(getattr(seg, "start", None))
+            ex, ey = _pt(getattr(seg, "end", None))
+            kind = getattr(seg, "kind", "segment")
+            if kind == "rect":
+                body_lines.append(f"X{_format_gerber_coord(sx)}Y{_format_gerber_coord(sy)}D02*")
+                body_lines.append(f"X{_format_gerber_coord(ex)}Y{_format_gerber_coord(sy)}D01*")
+                body_lines.append(f"X{_format_gerber_coord(ex)}Y{_format_gerber_coord(ey)}D01*")
+                body_lines.append(f"X{_format_gerber_coord(sx)}Y{_format_gerber_coord(ey)}D01*")
+                body_lines.append(f"X{_format_gerber_coord(sx)}Y{_format_gerber_coord(sy)}D01*")
+            else:
+                body_lines.append(f"X{_format_gerber_coord(sx)}Y{_format_gerber_coord(sy)}D02*")
+                body_lines.append(f"X{_format_gerber_coord(ex)}Y{_format_gerber_coord(ey)}D01*")
+    else:
+        # Default perimeter outline
+        body_lines.append(f"X{_format_gerber_coord(0.0)}Y{_format_gerber_coord(0.0)}D02*")
+        body_lines.append(f"X{_format_gerber_coord(65.0)}Y{_format_gerber_coord(0.0)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(65.0)}Y{_format_gerber_coord(45.0)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(0.0)}Y{_format_gerber_coord(45.0)}D01*")
+        body_lines.append(f"X{_format_gerber_coord(0.0)}Y{_format_gerber_coord(0.0)}D01*")
+
+    body_lines.append("M02*")
+    return "\n".join(lines + aperture_defs + body_lines) + "\n"
+
+
+
+def _generate_excellon_drill(board: Board) -> str:
+    """Generate Excellon NC Drill file (.DRL) for plated holes and vias."""
+    holes_by_tool: dict[float, list[tuple[float, float]]] = {}
+
+    # 1. Through-hole pads
+    for fp in board.footprints:
+        fx, fy = _pt(fp.position)
+        fp_rot_raw = _val(getattr(fp, "rotation", 0.0), 0.0)
+        if isinstance(fp_rot_raw, (int, float)):
+            f_rot = math.radians(fp_rot_raw)
+        else:
+            pt_val = _val(fp.position)
+            f_rot = math.radians(getattr(pt_val, "rotation", 0.0) or 0.0)
+
+        cos_f = math.cos(f_rot)
+        sin_f = math.sin(f_rot)
+
+        for pad in fp.pads:
+            drill_dia = float(_val(getattr(pad, "drill", 0.0), 0.0) or 0.0)
+            if drill_dia > 0.05:
+                px_rel, py_rel = _pt(pad.position)
+                pad_x = fx + px_rel * cos_f - py_rel * sin_f
+                pad_y = fy + px_rel * sin_f + py_rel * cos_f
+                d = round(drill_dia, 3)
+                holes_by_tool.setdefault(d, []).append((pad_x, pad_y))
+
+    # 2. Vias
+    for via in board.vias:
+        vx, vy = _pt(via.position)
+        d = round(float(_val(via.drill, getattr(via, "drill_mm", 0.3)) or 0.3), 3)
+        holes_by_tool.setdefault(d, []).append((vx, vy))
+
+    if not holes_by_tool:
+        holes_by_tool[0.3] = [(10.0, 10.0)]
+
+    sorted_tools = sorted(holes_by_tool.keys())
+    lines = [
+        "M48",
+        "; Excellon NC Drill File (Plated Through-Hole)",
+        "METRIC,TZ",
+    ]
+
+    tool_map: dict[float, str] = {}
+    for idx, d in enumerate(sorted_tools, start=1):
+        t_name = f"T{idx:02d}"
+        tool_map[d] = t_name
+        lines.append(f"{t_name}C{d:.3f}")
+
+    lines.append("%")
+    lines.append("G90")
+    lines.append("G05")
+
+    for d in sorted_tools:
+        lines.append(f"{tool_map[d]}")
+        for x, y in holes_by_tool[d]:
+            lines.append(f"X{x:.3f}Y{y:.3f}")
+
+    lines.append("M30")
+    return "\n".join(lines) + "\n"
+
+
+def verify_release_checklist(
+    gerber_zip_path: Path,
+    bom_csv_path: Path,
+    pnp_csv_path: Path,
+    author: str,
+    project_name: str,
+) -> tuple[bool, dict[str, bool]]:
+    """Validate Bogatin Chapter 24 manufacturing deliverable checklist."""
+    items: dict[str, bool] = {}
+
+    # 1. No spaces in filenames (Bogatin Section 24.3, p. 488)
+    no_spaces = (
+        " " not in gerber_zip_path.name
+        and " " not in bom_csv_path.name
+        and " " not in pnp_csv_path.name
+    )
+    items["no_spaces_in_filenames"] = no_spaces
+
+    # 2. Author prefix consistent across all files
+    auth_clean = _sanitize_name(author)
+    auth_prefix_ok = (
+        gerber_zip_path.name.startswith(f"{auth_clean}_")
+        and bom_csv_path.name.startswith(f"{auth_clean}_")
+        and pnp_csv_path.name.startswith(f"{auth_clean}_")
+    )
+    items["author_prefix_consistent"] = auth_prefix_ok
+
+    # 3. Three assembly files present & non-empty
+    three_files_ok = (
+        gerber_zip_path.is_file()
+        and gerber_zip_path.stat().st_size > 0
+        and bom_csv_path.is_file()
+        and bom_csv_path.stat().st_size > 0
+        and pnp_csv_path.is_file()
+        and pnp_csv_path.stat().st_size > 0
+    )
+    items["three_assembly_files_present"] = three_files_ok
+
+    # Inspect zip contents
+    outline_gko_ok = False
+    drill_file_ok = False
+    no_mech_ok = True
+
+    forbidden_exts = {".pdf", ".dwg", ".dxf", ".doc", ".docx", ".step", ".stp", ".gbr"}
+
+    if gerber_zip_path.is_file():
+        try:
+            with zipfile.ZipFile(gerber_zip_path, "r") as zf:
+                names = zf.namelist()
+                for name in names:
+                    upper = name.upper()
+                    if upper.endswith(".GKO"):
+                        outline_gko_ok = True
+                    if upper.endswith(".DRL") or upper.endswith(".TXT"):
+                        drill_file_ok = True
+                    ext = Path(name).suffix.lower()
+                    if ext in forbidden_exts:
+                        no_mech_ok = False
+        except Exception:
+            no_mech_ok = False
+
+    items["outline_gko_present"] = outline_gko_ok
+    items["drill_file_present"] = drill_file_ok
+    items["no_mechanical_layers_in_zip"] = no_mech_ok
+
+    passed = all(items.values())
+    return passed, items
+
+
+def package_fab_release(
+    pcb_path: Path,
+    output_dir: Path,
+    author: str = "L2B",
+    project_name: str | None = None,
+    date_code: str | None = None,
+    circuit: SynthesizedCircuit | None = None,
+) -> FabReleaseBundle:
+    """Package the 3 Bogatin Chapter 24 manufacturing deliverables:
+
+    1. <Author>_Gerber_<BoardName>_<DateCode>.zip
+    2. <Author>_BOM_<BoardName>_<DateCode>.csv
+    3. <Author>_PnP_<BoardName>_<DateCode>.csv
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    raw_board_name = project_name or pcb_path.stem
+    board_name = _sanitize_name(raw_board_name)
+    auth = _sanitize_name(author)
+    dt_code = date_code or datetime.datetime.now().strftime("%Y%m%d")
+
+    # Read PCB IR
+    c = read_file(pcb_path)
+    board = c.board
+    if board is None:
+        raise ValueError(f"Could not parse valid KiCad PCB from {pcb_path}")
+
+    # -------------------------------------------------------------------------
+    # 1. Generate Gerbers & Drill in-memory
+    # -------------------------------------------------------------------------
+    gerber_entries: dict[str, str] = {}
+
+    # Top & Bottom Copper
+    gtl_ap_map: dict[str, str] = {}
+    gtl_ap_defs: list[str] = []
+    gerber_entries[f"{board_name}.GTL"] = _generate_gerber_copper(board, "F.Cu", gtl_ap_map, gtl_ap_defs)
+
+    gbl_ap_map: dict[str, str] = {}
+    gbl_ap_defs: list[str] = []
+    gerber_entries[f"{board_name}.GBL"] = _generate_gerber_copper(board, "B.Cu", gbl_ap_map, gbl_ap_defs)
+
+    # Soldermask
+    gerber_entries[f"{board_name}.GTS"] = _generate_gerber_mask(board, "F.Mask", is_top=True)
+    gerber_entries[f"{board_name}.GBS"] = _generate_gerber_mask(board, "B.Mask", is_top=False)
+
+    # Solder Paste
+    gerber_entries[f"{board_name}.GTP"] = _generate_gerber_paste(board, "F.Paste")
+
+    # Silkscreen
+    gerber_entries[f"{board_name}.GTO"] = _generate_gerber_silkscreen(board, "F.SilkS", is_top=True)
+    gerber_entries[f"{board_name}.GBO"] = _generate_gerber_silkscreen(board, "B.SilkS", is_top=False)
+
+    # Board Outline (Keepout)
+    gerber_entries[f"{board_name}.GKO"] = _generate_gerber_outline(board)
+
+    # Excellon NC Drill
+    gerber_entries[f"{board_name}.DRL"] = _generate_excellon_drill(board)
+
+    # Write Gerber ZIP
+    zip_filename = f"{auth}_Gerber_{board_name}_{dt_code}.zip"
+    zip_path = output_dir / zip_filename
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname, content in gerber_entries.items():
+            zf.writestr(fname, content)
+
+    # -------------------------------------------------------------------------
+    # 2. Generate BOM CSV
+    # -------------------------------------------------------------------------
+    bom_filename = f"{auth}_BOM_{board_name}_{dt_code}.csv"
+    bom_path = output_dir / bom_filename
+
+    # Group identical parts
+    bom_groups: dict[tuple[str, str, str], list[str]] = {}
+    for fp in board.footprints:
+        val = str(_val(fp.value, "") or "")
+        pkg = str(_val(fp.library_id, getattr(fp, "package", "")) or "")
+        mpn = getattr(fp, "mpn", "") or val or "GENERIC"
+        ref = str(_val(fp.reference, "") or "")
+        key = (val, pkg, mpn)
+        bom_groups.setdefault(key, []).append(ref)
+
+    with open(bom_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Comment", "Designator", "Footprint", "MPN", "Quantity"])
+        for (val, pkg, mpn), refs in sorted(bom_groups.items(), key=lambda x: x[1][0] if x[1] else ""):
+            sorted_refs = sorted(
+                refs,
+                key=lambda r: (
+                    re.sub(r"[0-9]+", "", r),
+                    int(re.search(r"[0-9]+", r).group(0)) if re.search(r"[0-9]+", r) else 0,
+                ),
+            )
+            ref_str = ", ".join(sorted_refs)
+            writer.writerow([val, ref_str, pkg, mpn, len(refs)])
+
+    # -------------------------------------------------------------------------
+    # 3. Generate Pick-and-Place (PnP) Centroid CSV
+    # -------------------------------------------------------------------------
+    pnp_filename = f"{auth}_PnP_{board_name}_{dt_code}.csv"
+    pnp_path = output_dir / pnp_filename
+
+    with open(pnp_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Designator", "Val", "Package", "Mid X(mm)", "Mid Y(mm)", "Rotation", "Layer"])
+        for fp in sorted(board.footprints, key=lambda f: str(_val(f.reference, "")) or ""):
+            ref = str(_val(fp.reference, "") or "")
+            val = str(_val(fp.value, "") or "")
+            pkg = str(_val(fp.library_id, getattr(fp, "package", "")) or "")
+            fx, fy = _pt(fp.position)
+            fp_rot = float(_val(getattr(fp, "rotation", 0.0), 0.0) or 0.0)
+            fp_layer = str(_val(fp.layer, "F.Cu") or "F.Cu")
+            layer_name = "Top" if "B" not in fp_layer else "Bottom"
+            writer.writerow([
+                ref,
+                val,
+                pkg,
+                f"{fx:.3f}",
+                f"{fy:.3f}",
+                f"{fp_rot:.1f}",
+                layer_name,
+            ])
+
+    # -------------------------------------------------------------------------
+    # 4. Release Checklist Verification
+    # -------------------------------------------------------------------------
+    passed, checklist = verify_release_checklist(
+        gerber_zip_path=zip_path,
+        bom_csv_path=bom_path,
+        pnp_csv_path=pnp_path,
+        author=auth,
+        project_name=board_name,
+    )
+
+    return FabReleaseBundle(
+        project_name=board_name,
+        author=auth,
+        date_code=dt_code,
+        gerber_zip_path=zip_path,
+        bom_csv_path=bom_path,
+        pnp_csv_path=pnp_path,
+        gerber_files=list(gerber_entries.keys()),
+        checklist_passed=passed,
+        checklist_items=checklist,
+    )
