@@ -1,3 +1,4 @@
+from pathlib import Path
 from .models import DesignProposal, SpiceResult, DesignSpec
 from .component_profiles import resolve_component_profile
 
@@ -293,6 +294,86 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
         proposal.simulation_source = "deferred"
         proposal.simulation_verified = False
         proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Simulation diverged or failed: {exc}")]
-        proposal.simulation_verified = False
-        proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Simulation diverged or failed: {exc}")]
+
+
+def simulate_emitted_schematic(
+    sch_path: Path | str,
+    spec: DesignSpec | None = None,
+    spice_debug: bool = False,
+) -> list[SpiceResult]:
+    """Extract physical component values from emitted .kicad_sch and simulate via ngspice.
+
+    Parses the actual emitted component values (U1 MPN, L1 inductance, C1/C2 capacitances,
+    R1/R2 feedback divider resistances) and executes the SPICE simulation using those
+    extracted schematic values, proving that the physical schematic matches the simulation.
+    """
+    path = Path(sch_path)
+    if not path.is_file():
+        return [SpiceResult(status="FAIL", message=f"Schematic file not found: {path}")]
+
+    from src.kicad.reader import read_file
+    parsed = read_file(path)
+    if not parsed.schematic or not parsed.schematic.symbols:
+        return [SpiceResult(status="FAIL", message="No symbols found in emitted schematic")]
+
+    vals: dict[str, str] = {}
+    for s in parsed.schematic.symbols:
+        ref = s.reference.value if hasattr(s.reference, "value") else str(s.reference)
+        val = s.value.value if hasattr(s.value, "value") else str(s.value)
+        if ref:
+            vals[ref] = val
+
+    u1_mpn = vals.get("U1", "TPS54302DDCR")
+
+    # Infer topology from placed components
+    if "L1" in vals and "D1" in vals:
+        top = "boost"
+    elif "L1" in vals:
+        top = "buck"
+    else:
+        top = "ldo"
+
+    v_out = 3.3
+    r1_str = vals.get("R1")
+    r2_str = vals.get("R2")
+    if r1_str and r2_str:
+        try:
+            def _parse_res(s: str) -> float:
+                clean = s.upper().replace("R", "").replace("OHM", "").strip()
+                if "K" in clean:
+                    return float(clean.replace("K", "")) * 1000.0
+                if "M" in clean:
+                    return float(clean.replace("M", "")) * 1000000.0
+                return float(clean)
+
+            r1 = _parse_res(r1_str)
+            r2 = _parse_res(r2_str)
+            profile = resolve_component_profile(u1_mpn, topology=top)
+            vref = profile.vref_v if profile.vref_v > 0 else 0.8
+            v_out = round(vref * (1.0 + r1 / r2), 2)
+        except Exception:
+            pass
+
+    if spec is None:
+        vin_nom = 12.0 if top == "buck" else (5.0 if top == "boost" else 5.0)
+        spec = DesignSpec(
+            vin_min=vin_nom * 0.9,
+            vin_max=vin_nom * 1.1,
+            vout=v_out,
+            iout=1.0,
+            topology=top,
+        )
+
+    proposal = DesignProposal(
+        name=f"sim_{path.stem}",
+        topology=top,
+        primary_ic_mpn=u1_mpn,
+        primary_ic_package="SOT-23-6",
+        primary_ic_stock=1000,
+        primary_ic_price=0.50,
+        primary_ic_is_basic=True,
+    )
+
+    verify_proposal(proposal, spec, spice_debug=spice_debug)
+    return proposal.spice_checks
 

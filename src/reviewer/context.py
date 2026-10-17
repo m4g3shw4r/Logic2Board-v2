@@ -41,12 +41,14 @@ def build_board_context(board: Board) -> dict[str, Any]:
             measure_test_points_and_connectors,
             measure_decoupling_and_vias,
             measure_stackup_emc,
+            measure_emitted_power_stage,
         )
         ctx.update(measure_silkscreen(board))
         ctx.update(measure_component_alignment(board))
         ctx.update(measure_test_points_and_connectors(board))
         ctx.update(measure_decoupling_and_vias(board))
         ctx.update(measure_stackup_emc(board))
+        ctx.update(measure_emitted_power_stage(board))
     except Exception:
         pass
 

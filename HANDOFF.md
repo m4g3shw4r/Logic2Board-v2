@@ -27,7 +27,7 @@
 - **Streamlined 7-Command CLI (`src/cli/main.py`, `docs/CLI.md`)**:
   - `l2b build`: Turnkey single-command build (Text/POR -> Schematic -> PCB -> 4-Gate Verify -> Gerber/BOM/PnP Release).
   - `l2b plan`: Architectural specification compiler and power budgeting engine.
-  - `l2b check`: Unified 4-gate verification scorecard (outline, reconcile, fab-check, review).
+  - `l2b check`: Unified 7-gate verification scorecard (outline, reconcile, fab-check, review).
   - `l2b release`: Turnkey manufacturing deliverable packager.
   - `l2b lib`: Grouped component library management namespace.
   - `l2b kb`: Grouped literature knowledge base namespace.
@@ -60,7 +60,7 @@ l2b build "12V to 3.3V 1.5A buck with STM32 MCU, I2C BME280 sensor, and UART deb
 l2b plan "12V to 3.3V 1.5A buck with STM32 and I2C sensor"
 # Output: Architecture block diagram, rail specifications, and power budget headroom
 
-# 3. Unified 4-gate verification scorecard on any PCB
+# 3. Unified 7-gate verification scorecard on any PCB
 l2b check /tmp/l2b_demo/stm32_node.kicad_pcb
 # Output: Summary scorecard for Outline, Reconcile, Fab Check, Review
 

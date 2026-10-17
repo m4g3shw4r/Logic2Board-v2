@@ -1737,7 +1737,7 @@ def _add_fab_subcommands(subparsers):
     p_cmp.set_defaults(func=cmd_fab_compare)
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Logic2Board — Autonomous Text-to-PCB Design & Verification Engine",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -2086,9 +2086,12 @@ Core Streamlined Workflow:
     p_por.add_argument("-o", "--output-dir", required=True, help="Output directory for generated files")
     p_por.add_argument("--json", action="store_true", help="JSON output")
     p_por.set_defaults(func=cmd_por)
+    return parser
 
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
-    
     try:
         args.func(args)
     except Exception as e:

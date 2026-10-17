@@ -1735,4 +1735,74 @@
       - {field: layer_count, op: ">=", value: 6}
   citation: {book: "Printed Circuit Board Design Techniques for EMC Compliance (Montrose)", page: 33, authority: 9}
 
+- id: power.emitted.ripple_ratio_max
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: emitted_ripple_current_ratio
+    op: "<="
+    limit: 0.45
+    rationale: "Inductor ripple current ratio delta_IL / Iout must be <= 0.45 to prevent excessive peak currents and core saturation"
+  applicability:
+    all_of:
+      - {field: has_inductor, op: "==", value: true}
+  citation: {book: "Switching Power Supply Design (Pressman)", page: 122, authority: 10}
+
+- id: power.emitted.isat_margin
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: emitted_inductor_isat_margin_ratio
+    op: ">="
+    limit: 1.2
+    rationale: "Inductor saturation current Isat must provide at least 20% margin (ratio >= 1.2) above maximum peak inductor current"
+  applicability:
+    all_of:
+      - {field: has_inductor, op: "==", value: true}
+  citation: {book: "Switching Power Supply Design (Pressman)", page: 124, authority: 10}
+
+- id: power.emitted.cout_min
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: emitted_cout_margin_ratio
+    op: ">="
+    limit: 1.0
+    rationale: "Placed output capacitance Cout must meet or exceed minimum required capacitance for 1% output voltage ripple budget"
+  applicability:
+    all_of:
+      - {field: has_inductor, op: "==", value: true}
+  citation: {book: "Fundamentals of Power Electronics (Erickson & Maksimovic)", page: 215, authority: 10}
+
+- id: power.emitted.cin_min
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: emitted_cin_margin_ratio
+    op: ">="
+    limit: 1.0
+    rationale: "Placed input capacitance Cin must meet or exceed minimum required capacitance for 2% input voltage ripple budget"
+  applicability:
+    all_of:
+      - {field: has_inductor, op: "==", value: true}
+  citation: {book: "Fundamentals of Power Electronics (Erickson & Maksimovic)", page: 218, authority: 10}
+
+- id: power.emitted.tj_headroom_20k
+  kind: constraint
+  basis: heuristic
+  domain: [thermal, power_integrity]
+  payload:
+    quantity: emitted_tj_headroom_k
+    op: ">="
+    limit: 20.0
+    rationale: "Regulator junction temperature Tj must maintain at least 20K thermal headroom below maximum rated Tj"
+  applicability:
+    all_of:
+      - {field: has_regulator, op: "==", value: true}
+  citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 135, authority: 10}
+
 

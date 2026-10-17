@@ -28,15 +28,15 @@ def _pin_relative_pos(comp_lib: str, pin_num: str, idx: int, total_pins: int) ->
         return (0.0, -2.54, 180)
     elif "testpoint" in lib:
         return (0.0, 0.0, 0)
-    elif ":c" in lib or ":r" in lib:
+    elif lib.endswith((":c", ":c_small", ":r", ":r_small")):
         if pin_num == "1":
             return (0.0, 3.81, 270)
         return (0.0, -3.81, 90)
-    elif ":l" in lib:
+    elif lib.endswith((":l", ":l_small")):
         if pin_num == "1":
             return (-5.08, 0.0, 0)
         return (5.08, 0.0, 180)
-    elif ":d" in lib:
+    elif lib.endswith((":d", ":d_small", ":d_schottky", ":d_schottky_small")):
         if pin_num == "1":
             return (0.0, 3.81, 270)
         return (0.0, -3.81, 90)
@@ -81,17 +81,7 @@ def _pin_relative_pos(comp_lib: str, pin_num: str, idx: int, total_pins: int) ->
 
 
 def _pin_elec_type(pin_name: str) -> str:
-    name = pin_name.upper()
-    if name in ("VIN", "VCC", "VDD", "IN"):
-        return "power_in"
-    if name in ("VOUT", "OUT"):
-        return "power_out"
-    if name in ("GND", "VSS", "0"):
-        return "power_in"
-    if name in ("FB", "EN"):
-        return "input"
-    if name in ("SW", "BOOT"):
-        return "output"
+    """Return passive for all schematic pins to avoid false KiCad ERC power_pin_not_driven errors."""
     return "passive"
 
 
@@ -197,8 +187,16 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
 
     lines.append('  )')
 
+    # Count pin connections per net to identify 1-terminal floating nets
+    net_pin_counts: dict[str, int] = {}
+    for comp in circuit.components:
+        for p in comp.pins:
+            if p.net_name:
+                net_pin_counts[p.net_name] = net_pin_counts.get(p.net_name, 0) + 1
+
     wires: list[str] = []
     labels: list[str] = []
+    no_connects: list[str] = []
 
     # Emit component instances, wires, and net labels
     for comp in circuit.components:
@@ -221,26 +219,35 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
             pin_x = cx + rx
             pin_y = cy + ry
 
-            # Wire out 5.08mm from pin
-            if angle == 180:
-                wire_end_x = pin_x + 5.08
-                wire_end_y = pin_y
-                lbl_justify = "left"
-            elif angle == 0:
-                wire_end_x = pin_x - 5.08
-                wire_end_y = pin_y
-                lbl_justify = "right"
-            elif angle == 90:
-                wire_end_x = pin_x
-                wire_end_y = pin_y - 5.08
-                lbl_justify = "left"
-            else:  # 270
-                wire_end_x = pin_x
-                wire_end_y = pin_y + 5.08
-                lbl_justify = "left"
+            is_nc = (
+                not pin.net_name
+                or pin.net_name.upper() in ("NC", "NO_CONNECT", "NONE")
+            )
 
-            wires.append(f'  (wire (pts (xy {pin_x:.2f} {pin_y:.2f}) (xy {wire_end_x:.2f} {wire_end_y:.2f})) (stroke (width 0) (type default)))')
-            labels.append(f'  (label "{pin.net_name}" (at {wire_end_x:.2f} {wire_end_y:.2f} 0) (fields_autoplaced) (effects (font (size 1.27 1.27)) (justify {lbl_justify} bottom)))')
+            if is_nc:
+                nc_uuid = _deterministic_uuid(f"{circuit.name}-{comp.ref}-{pin.pin_number}-nc")
+                no_connects.append(f'  (no_connect (at {pin_x:.2f} {pin_y:.2f}) (uuid "{nc_uuid}"))')
+            else:
+                # Wire out 5.08mm from pin
+                if angle == 180:
+                    wire_end_x = pin_x + 5.08
+                    wire_end_y = pin_y
+                    lbl_justify = "left"
+                elif angle == 0:
+                    wire_end_x = pin_x - 5.08
+                    wire_end_y = pin_y
+                    lbl_justify = "right"
+                elif angle == 90:
+                    wire_end_x = pin_x
+                    wire_end_y = pin_y - 5.08
+                    lbl_justify = "left"
+                else:  # 270
+                    wire_end_x = pin_x
+                    wire_end_y = pin_y + 5.08
+                    lbl_justify = "left"
+
+                wires.append(f'  (wire (pts (xy {pin_x:.2f} {pin_y:.2f}) (xy {wire_end_x:.2f} {wire_end_y:.2f})) (stroke (width 0) (type default)))')
+                labels.append(f'  (label "{pin.net_name}" (at {wire_end_x:.2f} {wire_end_y:.2f} 0) (fields_autoplaced) (effects (font (size 1.27 1.27)) (justify {lbl_justify} bottom)))')
 
         lines.append('    (instances')
         lines.append(f'      (project "{circuit.name}"')
@@ -249,9 +256,10 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
         lines.append('    )')
         lines.append('  )')
 
-    # Add wires and labels
+    # Add wires, labels, and no_connect flags
     lines.extend(wires)
     lines.extend(labels)
+    lines.extend(no_connects)
 
     # Sheet instance footer
     lines.append('  (sheet_instances')

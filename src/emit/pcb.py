@@ -109,8 +109,8 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
     pads: list[str] = []
 
     if "pinheader_1x02" in lib or "conn_01x02" in lib:
-        pads.append(f'    (pad "1" thru_hole rect (at -1.27 0) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("1")})')
-        pads.append(f'    (pad "2" thru_hole oval (at 1.27 0) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("2")})')
+        pads.append(f'    (pad "1" thru_hole rect (at 0 -1.27) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" thru_hole oval (at 0 1.27) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("2")})')
 
     elif "testpoint" in lib:
         pads.append(f'    (pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu" "F.Mask") {net_clause("1")})')
@@ -164,18 +164,18 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
     elif "soic-8" in lib or "so-8" in lib:
         for idx in range(1, 5):
             y_pos = -1.905 + (idx - 1) * 1.27
-            pads.append(f'    (pad "{idx}" smd rect (at -2.7 {y_pos:.3f}) (size 0.6 1.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+            pads.append(f'    (pad "{idx}" smd rect (at -2.7 {y_pos:.3f}) (size 1.5 0.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
         for idx in range(5, 9):
             y_pos = 1.905 - (idx - 5) * 1.27
-            pads.append(f'    (pad "{idx}" smd rect (at 2.7 {y_pos:.3f}) (size 0.6 1.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+            pads.append(f'    (pad "{idx}" smd rect (at 2.7 {y_pos:.3f}) (size 1.5 0.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
 
     elif "tssop-8" in lib:
         for idx in range(1, 5):
             y_pos = -0.975 + (idx - 1) * 0.65
-            pads.append(f'    (pad "{idx}" smd rect (at -2.2 {y_pos:.3f}) (size 0.45 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+            pads.append(f'    (pad "{idx}" smd rect (at -2.2 {y_pos:.3f}) (size 1.0 0.45) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
         for idx in range(5, 9):
             y_pos = 0.975 - (idx - 5) * 0.65
-            pads.append(f'    (pad "{idx}" smd rect (at 2.2 {y_pos:.3f}) (size 0.45 1.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+            pads.append(f'    (pad "{idx}" smd rect (at 2.2 {y_pos:.3f}) (size 1.0 0.45) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
 
     elif "qfn-16" in lib:
         for idx in range(1, 5):
@@ -322,7 +322,7 @@ def generate_pcb_sexpr(
         '    (49 "F.Fab" user)',
         '  )',
         '  (setup',
-        '    (pad_to_mask_clearance 0.05)',
+        '    (pad_to_mask_clearance 0.0)',
         '    (solder_mask_min_width 0.1)',
         '    (pad_to_paste_clearance -0.05)',
         '    (pad_to_paste_clearance_ratio 0)',
@@ -383,7 +383,8 @@ def generate_pcb_sexpr(
         lines.append(f'  (footprint "{comp.footprint}" (layer "F.Cu")')
         lines.append(f'    (uuid "{fp_uuid}")')
         lines.append(f'    (at {px:.2f} {py:.2f} {rot:.1f})')
-        lines.append('    (attr smd)' if "smd" in lib_low or "0805" in lib_low or "0603" in lib_low or "sot" in lib_low or "testpoint" in lib_low or "qfn" in lib_low else '    (attr through_hole)')
+        is_smd = not ("pinheader" in lib_low or "conn_01x02" in lib_low or "thru" in lib_low)
+        lines.append('    (attr smd)' if is_smd else '    (attr through_hole)')
         lines.append(f'    (fp_text reference "{comp.ref}" (at {ref_x:.2f} {ref_y:.2f} 0) (layer "F.SilkS")')
         lines.append('      (effects (font (size 1.3 1.3) (thickness 0.16)))')
         lines.append('    )')

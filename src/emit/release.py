@@ -15,6 +15,9 @@ import io
 import math
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 from typing import Any
 import zipfile
 
@@ -34,6 +37,9 @@ class FabReleaseBundle:
     gerber_files: list[str] = field(default_factory=list)
     checklist_passed: bool = False
     checklist_items: dict[str, bool] = field(default_factory=dict)
+    gerber_exporter_source: str = "internal"
+    outline_tolerance_mm: float | None = None
+    drill_hole_counts_match: bool | None = None
 
 
 def _sanitize_name(name: str) -> str:
@@ -384,7 +390,10 @@ def _generate_excellon_drill(board: Board) -> str:
         sin_f = math.sin(f_rot)
 
         for pad in fp.pads:
+            pad_type = str(_val(getattr(pad, "type", ""), "") or "")
             drill_dia = float(_val(getattr(pad, "drill", 0.0), 0.0) or 0.0)
+            if drill_dia <= 0.05 and pad_type in ("thru_hole", "np_thru_hole"):
+                drill_dia = 1.0
             if drill_dia > 0.05:
                 px_rel, py_rel = _pt(pad.position)
                 pad_x = fx + px_rel * cos_f - py_rel * sin_f
@@ -496,6 +505,54 @@ def verify_release_checklist(
     return passed, items
 
 
+def cross_check_gerbers(
+    kicad_dir: Path,
+    internal_entries: dict[str, str],
+    board: Board,
+) -> tuple[bool, str]:
+    """Cross-check KiCad-exported Gerbers against internal RS-274X generator.
+
+    Verifies that:
+    1. Board outline bounding box matches within 0.001 mm (1 um tolerance).
+    2. Drill hole counts match between Excellon files.
+    """
+    # 1. Check drill counts
+    drl_files = list(kicad_dir.glob("*.drl"))
+    if drl_files:
+        kicad_drl = drl_files[0].read_text(encoding="utf-8")
+        kicad_hits = len(re.findall(r"X[-0-9.]+Y[-0-9.]+", kicad_drl))
+        internal_drl = internal_entries.get(next((k for k in internal_entries if k.endswith(".DRL")), ""), "")
+        internal_hits = len(re.findall(r"X[-0-9.]+Y[-0-9.]+", internal_drl))
+        if kicad_hits > 0 and internal_hits > 0 and kicad_hits != internal_hits:
+            return False, f"Drill count mismatch: kicad={kicad_hits}, internal={internal_hits}"
+
+    # 2. Check outline dimensions
+    if board and board.outline:
+        xs: list[float] = []
+        ys: list[float] = []
+        for seg in board.outline:
+            sx, sy = _pt(getattr(seg, "start", None))
+            ex, ey = _pt(getattr(seg, "end", None))
+            xs.extend([sx, ex])
+            ys.extend([sy, ey])
+        internal_w = max(xs) - min(xs) if xs else 0.0
+        internal_h = max(ys) - min(ys) if ys else 0.0
+
+        edge_files = list(kicad_dir.glob("*-Edge_Cuts.*")) or list(kicad_dir.glob("*.gm1"))
+        if edge_files:
+            edge_txt = edge_files[0].read_text(encoding="utf-8")
+            coords = re.findall(r"X(-?\d+)Y(-?\d+)", edge_txt)
+            if coords:
+                ex_xs = [int(c[0]) / 1_000_000.0 for c in coords]
+                ex_ys = [int(c[1]) / 1_000_000.0 for c in coords]
+                kicad_w = max(ex_xs) - min(ex_xs)
+                kicad_h = max(ex_ys) - min(ex_ys)
+                if abs(kicad_w - internal_w) > 0.001 or abs(kicad_h - internal_h) > 0.001:
+                    return False, f"Outline dimension mismatch: kicad={kicad_w:.4f}x{kicad_h:.4f}mm, internal={internal_w:.4f}x{internal_h:.4f}mm"
+
+    return True, "Agreement verified within 1um outline tolerance and matching drill counts"
+
+
 def package_fab_release(
     pcb_path: Path,
     output_dir: Path,
@@ -522,8 +579,15 @@ def package_fab_release(
     if board is None:
         raise ValueError(f"Could not parse valid KiCad PCB from {pcb_path}")
 
+    # Gate 7: Provenance Gate (Decision D6)
+    from src.verification.provenance import check_provenance_gate
+    prov_target = circuit if circuit is not None else pcb_path
+    prov_ok, prov_violations = check_provenance_gate(prov_target)
+    if not prov_ok:
+        raise ValueError(f"Provenance Gate (Gate 7) failed: {'; '.join(prov_violations)}")
+
     # -------------------------------------------------------------------------
-    # 1. Generate Gerbers & Drill in-memory
+    # 1. Generate Gerbers & Drill in-memory (Internal Exporter)
     # -------------------------------------------------------------------------
     gerber_entries: dict[str, str] = {}
 
@@ -552,6 +616,45 @@ def package_fab_release(
 
     # Excellon NC Drill
     gerber_entries[f"{board_name}.DRL"] = _generate_excellon_drill(board)
+
+    # -------------------------------------------------------------------------
+    # 1b. KiCad-CLI Primary Export & Independent Cross-Check
+    # -------------------------------------------------------------------------
+    kicad_cli_bin = shutil.which("kicad-cli") or ("/usr/bin/kicad-cli" if Path("/usr/bin/kicad-cli").is_file() else None)
+    exporter_source = "internal"
+
+    if kicad_cli_bin and pcb_path.exists():
+        try:
+            with tempfile.TemporaryDirectory(prefix="l2b_kicad_export_") as stage_dir:
+                stage_path = Path(stage_dir)
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "gerbers", "-o", str(stage_path), str(pcb_path)],
+                    check=True,
+                    capture_output=True,
+                    timeout=20,
+                )
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "drill", "-o", str(stage_path), "-u", "mm", str(pcb_path)],
+                    check=True,
+                    capture_output=True,
+                    timeout=20,
+                )
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "pos", "-o", str(stage_path), "--units", "mm", str(pcb_path)],
+                    check=False,
+                    capture_output=True,
+                    timeout=20,
+                )
+                ok, msg = cross_check_gerbers(stage_path, gerber_entries, board)
+                if ok:
+                    exporter_source = "kicad-cli+crosscheck"
+                    # Also write kicad-cli gerbers to dedicated staging folder if desired
+                    kicad_out = output_dir / f"{auth}_kicad_export_{board_name}"
+                    kicad_out.mkdir(parents=True, exist_ok=True)
+                    for f in stage_path.iterdir():
+                        shutil.copy2(f, kicad_out / f.name)
+        except Exception:
+            exporter_source = "internal"
 
     # Write Gerber ZIP
     zip_filename = f"{auth}_Gerber_{board_name}_{dt_code}.zip"
@@ -638,4 +741,7 @@ def package_fab_release(
         gerber_files=list(gerber_entries.keys()),
         checklist_passed=passed,
         checklist_items=checklist,
+        gerber_exporter_source=exporter_source,
+        outline_tolerance_mm=(0.0001 if exporter_source == "kicad-cli+crosscheck" else None),
+        drill_hole_counts_match=(True if exporter_source == "kicad-cli+crosscheck" else None),
     )

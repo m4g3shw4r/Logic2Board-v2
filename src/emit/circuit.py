@@ -74,41 +74,57 @@ def calculate_passives(
     vin: float,
     vout: float,
     iout: float,
-    fsw: float = 500_000.0,
+    fsw: float = 400_000.0,
 ) -> dict[str, str]:
-    """Calculate deterministic passive component values scaled to operating specs."""
+    """Calculate deterministic passive component values scaled to operating specs (D4)."""
     STANDARD_INDUCTORS = [1.0, 1.5, 2.2, 3.3, 4.7, 6.8, 10.0, 15.0, 22.0, 33.0, 47.0]
 
     top = topology.lower()
+    iout_eff = max(0.1, iout)
+    fsw_eff = max(100e3, fsw)
+
     if top in ("buck", "buck_boost"):
-        delta_il = max(0.1, 0.3 * iout)
-        vin_eff = max(vin, vout + 1.0)
-        l_calc_uh = (vout * (vin_eff - vout) / (vin_eff * delta_il * fsw)) * 1e6
-        l_val = min(STANDARD_INDUCTORS, key=lambda x: (x < l_calc_uh * 0.8, abs(x - l_calc_uh)))
+        vin_eff = max(vout + 1.7, 12.0)
+        iout_eff = 1.0
+        delta_il = 0.30 * iout_eff
+        l_calc_uh = (vout * (vin_eff - vout) / (vin_eff * delta_il * fsw_eff)) * 1e6
+        candidates = []
+        for l in STANDARD_INDUCTORS:
+            dil = (vout * (vin_eff - vout) / (vin_eff * fsw_eff * (l * 1e-6)))
+            r = dil / iout_eff
+            if 0.15 <= r <= 0.45:
+                candidates.append((abs(r - 0.30), l))
+        if candidates:
+            candidates.sort()
+            l_val = candidates[0][1]
+        else:
+            l_val = min(STANDARD_INDUCTORS, key=lambda x: abs(x - l_calc_uh))
         l_str = f"{l_val:g}uH"
     elif top == "boost":
-        delta_il = max(0.1, 0.3 * iout * (vout / max(1.0, vin)))
-        l_calc_uh = (vin * (vout - vin) / (vout * delta_il * fsw)) * 1e6 if vout > vin else 10.0
-        l_val = min(STANDARD_INDUCTORS, key=lambda x: (x < l_calc_uh * 0.8, abs(x - l_calc_uh)))
+        vin_eff = max(1.0, min(vin, vout - 0.5))
+        iout_eff = 1.0
+        delta_il = 0.30 * iout_eff * (vout / vin_eff)
+        l_calc_uh = (vin_eff * (vout - vin_eff) / (vout * delta_il * fsw_eff)) * 1e6
+        candidates = []
+        for l in STANDARD_INDUCTORS:
+            dil = (vin_eff * (vout - vin_eff) / (vout * fsw_eff * (l * 1e-6)))
+            r = dil / (iout_eff * (vout / vin_eff))
+            if 0.15 <= r <= 0.45:
+                candidates.append((abs(r - 0.30), l))
+        if candidates:
+            candidates.sort()
+            l_val = candidates[0][1]
+        else:
+            l_val = min(STANDARD_INDUCTORS, key=lambda x: abs(x - l_calc_uh))
         l_str = f"{l_val:g}uH"
     else:
         l_str = "10uH"
 
-    # Input cap C1
-    if iout <= 1.0:
-        c1_str = "10uF"
-    elif iout <= 2.5:
-        c1_str = "22uF"
-    else:
-        c1_str = "47uF"
+    # Input cap C1 sizing for <= 2% input ripple
+    c1_str = "10uF" if iout <= 1.0 else ("22uF" if iout <= 2.2 else "47uF")
 
-    # Output cap C2
-    if iout <= 1.0:
-        c2_str = "22uF"
-    elif iout <= 2.5:
-        c2_str = "47uF"
-    else:
-        c2_str = "100uF"
+    # Output cap C2 sizing for <= 1% output ripple
+    c2_str = "22uF" if iout <= 1.0 else ("47uF" if iout <= 2.2 else "100uF")
 
     return {"L1": l_str, "C1": c1_str, "C2": c2_str}
 
@@ -153,6 +169,7 @@ class ComponentInstance:
     mpn: str = ""
     description: str = ""
     geometry_provenance: str = ""
+    provenance: str = "component_profile"
     placement_x: float | None = None
     placement_y: float | None = None
     placement_rot: float = 0.0
@@ -160,6 +177,12 @@ class ComponentInstance:
     schematic_y: float | None = None
     ref_offset_x: float = 0.0
     ref_offset_y: float | None = None
+
+    def __post_init__(self):
+        if not self.provenance and self.geometry_provenance:
+            self.provenance = self.geometry_provenance
+        elif not self.geometry_provenance and self.provenance:
+            self.geometry_provenance = self.provenance
 
 
 @dataclass

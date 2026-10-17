@@ -66,6 +66,7 @@ class ReviewReport:
     net_reviews: list[NetReview] = field(default_factory=list)
     results: list[ReviewResultItem] = field(default_factory=list)
     domain: str = "all"
+    max_unknown_allowed: int = 0
 
     @property
     def passed_count(self) -> int:
@@ -80,8 +81,26 @@ class ReviewReport:
         return self.undetermined
 
     @property
+    def unknown_fact_ids(self) -> list[str]:
+        return [r.fact_id for r in self.results if r.verdict == "UNKNOWN"]
+
+    @property
+    def unknown_by_domain(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for r in self.results:
+            if r.verdict == "UNKNOWN":
+                doms = r.domain if isinstance(r.domain, list) else [str(r.domain)]
+                for d in (doms or ["unknown"]):
+                    counts[d] = counts.get(d, 0) + 1
+        return counts
+
+    @property
     def status(self) -> str:
-        return "FAIL" if self.fails > 0 else ("PASS" if self.passes > 0 else "UNKNOWN")
+        if self.fails > 0:
+            return "FAIL"
+        if self.unknown_count > self.max_unknown_allowed:
+            return "UNKNOWN"
+        return "PASS" if self.passes > 0 else "UNKNOWN"
 
     @property
     def passes(self) -> int:
@@ -103,6 +122,9 @@ class ReviewReport:
             "passed_count": self.passed_count,
             "failed_count": self.failed_count,
             "unknown_count": self.unknown_count,
+            "unknown_fact_ids": self.unknown_fact_ids,
+            "unknown_by_domain": self.unknown_by_domain,
+            "max_unknown_allowed": self.max_unknown_allowed,
             "results": [
                 {
                     "fact_id": r.fact_id,

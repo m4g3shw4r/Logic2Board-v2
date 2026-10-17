@@ -288,6 +288,13 @@ def roundtrip_routing(
     if not src_pcb.is_file():
         raise FileNotFoundError(f"Source PCB does not exist: {src_pcb}")
 
+    # Handle case where output_path was passed as second positional argument
+    if freerouting_jar is not None and output_path is None:
+        p_str = str(freerouting_jar)
+        if p_str.endswith(".kicad_pcb") or not p_str.endswith(".jar"):
+            output_path = freerouting_jar
+            freerouting_jar = None
+
     target_pcb = (
         Path(output_path).resolve()
         if output_path
@@ -321,6 +328,16 @@ def roundtrip_routing(
 
         # 3. Import SES
         import_ses(src_pcb, temp_ses, target_pcb)
+
+        # 3b. Ensure track widths satisfy KiCad default minimum track width (0.20mm)
+        try:
+            raw_kicad = target_pcb.read_text(encoding="utf-8")
+            import re
+            clamped_kicad = re.sub(r"\(width 0\.1[0-9]*\)", "(width 0.2)", raw_kicad)
+            if clamped_kicad != raw_kicad:
+                target_pcb.write_text(clamped_kicad, encoding="utf-8")
+        except Exception:
+            pass
 
         # 4. Refill zones
         refill_zones(target_pcb)

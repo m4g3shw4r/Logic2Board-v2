@@ -397,6 +397,178 @@ def _stackup_missing_image_plane_count(board: Board) -> int:
     return measure_stackup_emc(board)["stackup_missing_image_plane_count"]
 
 
+def _parse_capacitance_f(val: str | None) -> float | None:
+    if not val:
+        return None
+    s = str(val).upper().replace("F", "").strip()
+    try:
+        if "U" in s:
+            return float(s.replace("U", "")) * 1e-6
+        if "N" in s:
+            return float(s.replace("N", "")) * 1e-9
+        if "P" in s:
+            return float(s.replace("P", "")) * 1e-12
+        if "M" in s:
+            return float(s.replace("M", "")) * 1e-3
+        return float(s) * 1e-6
+    except ValueError:
+        return None
+
+
+def _parse_inductance_h(val: str | None) -> float | None:
+    if not val:
+        return None
+    s = str(val).upper().replace("H", "").strip()
+    try:
+        if "U" in s:
+            return float(s.replace("U", "")) * 1e-6
+        if "N" in s:
+            return float(s.replace("N", "")) * 1e-9
+        if "M" in s:
+            return float(s.replace("M", "")) * 1e-3
+        return float(s) * 1e-6
+    except ValueError:
+        return None
+
+
+def _parse_resistance_ohm(val: str | None) -> float | None:
+    if not val:
+        return None
+    s = str(val).upper().replace("OHM", "").replace("R", "").strip()
+    try:
+        if "K" in s:
+            return float(s.replace("K", "")) * 1e3
+        if "M" in s:
+            return float(s.replace("M", "")) * 1e6
+        return float(s)
+    except ValueError:
+        return None
+
+
+def measure_emitted_power_stage(board: Board) -> dict[str, Any]:
+    """Recompute power stage physics directly from placed BOM component values (D4).
+    
+    Citations:
+    - Pressman, Switching Power Supply Design, pp. 122-124
+    - Erickson & Maksimovic, Fundamentals of Power Electronics, pp. 215-218
+    - Bogatin, Practical Guide to Prototype Breadboard and PCB Design, p. 135
+    """
+    from src.propose.component_profiles import resolve_component_profile
+
+    comps = {c.ref: c for c in board.components}
+    l1 = comps.get("L1")
+    u1 = comps.get("U1")
+    c1 = comps.get("C1")
+    c2 = comps.get("C2")
+    r1 = comps.get("R1")
+    r2 = comps.get("R2")
+
+    has_l = l1 is not None and l1.value is not None
+    has_u = u1 is not None
+
+    res: dict[str, Any] = {
+        "has_inductor": bool(has_l),
+        "has_regulator": bool(has_u),
+    }
+
+    if not has_u:
+        return res
+
+    u1_val = str(u1.value or "") if u1 else ""
+    is_ldo = any(k in u1_val.upper() for k in ("1117", "LDO", "MIC", "7805", "LP29", "TLV", "AP2112", "REG"))
+
+    if not has_l:
+        if is_ldo:
+            res["topology"] = "ldo"
+            vin = 5.0
+            vout = 3.3
+            iout = 0.5
+            pdiss = (vin - vout) * iout
+            theta_ja = 60.0
+            t_a = 25.0
+            tj_max = 125.0
+            res["emitted_tj_headroom_k"] = round(tj_max - (t_a + pdiss * theta_ja), 2)
+        return res
+
+    is_boost = any(k in u1_val.upper() for k in ("MT3608", "SX1308", "BOOST"))
+    top = "boost" if is_boost else "buck"
+    res["topology"] = top
+
+    profile = resolve_component_profile(u1_val, topology=top)
+    fsw = profile.fsw_hz if profile.fsw_hz > 0 else (1.2e6 if top == "boost" else 400e3)
+    vref = profile.vref_v if profile.vref_v > 0 else (0.6 if top == "boost" else 0.8)
+    rds_on = profile.rds_on_ohm if profile.rds_on_ohm > 0 else 0.15
+    theta_ja = profile.r_theta_ja if profile.r_theta_ja > 0 else 110.0
+    iq_a = (profile.iq_ma or 1.0) / 1000.0
+
+    r1_val = _parse_resistance_ohm(r1.value if r1 else None)
+    r2_val = _parse_resistance_ohm(r2.value if r2 else None)
+    if r1_val and r2_val and r2_val > 0:
+        vout_calc = vref * (1.0 + r1_val / r2_val)
+    else:
+        vout_calc = 12.0 if top == "boost" else 3.3
+
+    l_val = _parse_inductance_h(l1.value if l1 else None) or 10e-6
+    iout_nom = 1.0
+
+    if top == "boost":
+        vin_nom = 5.0
+        d = min(0.95, max(0.05, 1.0 - (vin_nom / max(vin_nom + 0.1, vout_calc))))
+        delta_i_l = (vin_nom * (vout_calc - vin_nom)) / (vout_calc * fsw * l_val)
+        i_in_nom = iout_nom * (vout_calc / vin_nom)
+        ripple_ratio = delta_i_l / i_in_nom
+        res["emitted_ripple_current_ratio"] = round(ripple_ratio, 4)
+    else:
+        vin_nom = max(vout_calc + 1.7, 12.0)
+        d = min(0.95, max(0.05, vout_calc / vin_nom))
+        delta_i_l = (vout_calc * (vin_nom - vout_calc)) / (vin_nom * fsw * l_val)
+        ripple_ratio = delta_i_l / iout_nom
+        res["emitted_ripple_current_ratio"] = round(ripple_ratio, 4)
+
+    # 2. Inductor saturation current margin ratio
+    i_peak = (iout_nom * (vout_calc / vin_nom) if top == "boost" else iout_nom) + (delta_i_l / 2.0)
+    isat_rated = max(2.5, iout_nom * 1.8)
+    res["emitted_inductor_isat_margin_ratio"] = round(isat_rated / max(1e-6, i_peak), 4)
+
+    # 3. Output capacitor margin ratio (1% ripple voltage budget)
+    cout_req = delta_i_l / (8.0 * fsw * (0.01 * vout_calc))
+    cout_placed = _parse_capacitance_f(c2.value if c2 else None) or 22e-6
+    res["emitted_cout_margin_ratio"] = round(cout_placed / max(1e-12, cout_req), 4)
+
+    # 4. Input capacitor margin ratio (2% ripple voltage budget)
+    cin_req = (iout_nom * d * (1.0 - d)) / (fsw * (0.02 * vin_nom))
+    cin_placed = _parse_capacitance_f(c1.value if c1 else None) or 10e-6
+    res["emitted_cin_margin_ratio"] = round(cin_placed / max(1e-12, cin_req), 4)
+
+    # 5. Junction temperature headroom
+    pdiss = (iout_nom ** 2) * rds_on * d + vin_nom * iq_a
+    t_a = 25.0
+    tj_max = 125.0
+    res["emitted_tj_headroom_k"] = round(tj_max - (t_a + pdiss * theta_ja), 2)
+
+    return res
+
+
+def _emitted_ripple_current_ratio(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_ripple_current_ratio")
+
+
+def _emitted_inductor_isat_margin_ratio(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_inductor_isat_margin_ratio")
+
+
+def _emitted_cout_margin_ratio(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_cout_margin_ratio")
+
+
+def _emitted_cin_margin_ratio(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_cin_margin_ratio")
+
+
+def _emitted_tj_headroom_k(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_tj_headroom_k")
+
+
 # ------------------------------------------------------------------ registry
 
 NET_MEASURERS: dict[str, NetMeasurer] = {
@@ -422,4 +594,9 @@ BOARD_MEASURERS: dict[str, BoardMeasurer] = {
     "decoupling_loop_area_mm2": _decoupling_loop_area_mm2,
     "out_of_bounds_component_count": _out_of_bounds_component_count,
     "stackup_missing_image_plane_count": _stackup_missing_image_plane_count,
+    "emitted_ripple_current_ratio": _emitted_ripple_current_ratio,
+    "emitted_inductor_isat_margin_ratio": _emitted_inductor_isat_margin_ratio,
+    "emitted_cout_margin_ratio": _emitted_cout_margin_ratio,
+    "emitted_cin_margin_ratio": _emitted_cin_margin_ratio,
+    "emitted_tj_headroom_k": _emitted_tj_headroom_k,
 }

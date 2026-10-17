@@ -150,6 +150,15 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
 
     # ---------------------------------------------------- Phase 20 extensions
     "stackup_missing_image_plane_count",
+
+    # ---------------------------------------------------- Phase 24 extensions (D4)
+    "has_inductor",
+    "has_regulator",
+    "emitted_ripple_current_ratio",
+    "emitted_inductor_isat_margin_ratio",
+    "emitted_cout_margin_ratio",
+    "emitted_cin_margin_ratio",
+    "emitted_tj_headroom_k",
 })
 
 

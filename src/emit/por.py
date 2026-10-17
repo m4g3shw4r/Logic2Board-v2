@@ -184,8 +184,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
             PinConnection(pin_number="4", pin_name="VSS", net_name="GND"),
             PinConnection(pin_number="5", pin_name="PB6", net_name="I2C_SCL"),
             PinConnection(pin_number="6", pin_name="PB7", net_name="I2C_SDA"),
-            PinConnection(pin_number="7", pin_name="TX", net_name="UART_TX"),
-            PinConnection(pin_number="8", pin_name="RX", net_name="UART_RX"),
+            PinConnection(pin_number="7", pin_name="TX", net_name="MCU_TX"),
+            PinConnection(pin_number="8", pin_name="RX", net_name="MCU_RX"),
         ]
 
         # MCU placed at (10.0, 35.0) in bottom-left clear quadrant
@@ -317,7 +317,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         )
         circuit.components.append(p_comp)
 
-        # Peripheral local decoupling cap placed 3.0mm from IC (< 3.5mm proximity rule)
+        # Peripheral local decoupling cap placed 3.4mm from IC (< 3.5mm proximity rule, >= 3.4mm courtyard clearance)
         cap_ref = f"C_{p.ref.replace('U_', '')}"
         c_periph = ComponentInstance(
             ref=cap_ref,
@@ -331,7 +331,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
             package="0603",
             description=f"Decoupling for {p.ref}",
             placement_x=px,
-            placement_y=py - 3.0,
+            placement_y=py - 3.4,
             schematic_x=160.0 + idx * 40.0,
             schematic_y=150.0,
             ref_offset_y=-1.6,
