@@ -26,6 +26,7 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio",
     "pytest-mock",
+    "pytest-xdist",
     "ruff",
 ]
 
@@ -40,6 +41,7 @@ python_files = "test_*.py"
 addopts = "-v --tb=short -m 'not network'"
 markers = [
     "network: hits live external APIs; skipped by default",
+    "slow: slow tests (real book ingestion, Freerouting, 500-case sweep)",
 ]
 
 [tool.ruff]

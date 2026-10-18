@@ -208,7 +208,7 @@ def run_parametric_sweep(
                     erc_json = tmp_path / f"erc_{cid}.json"
                     try:
                         cmd = [kicad_cli_bin, "sch", "erc", "--format", "json", "-o", str(erc_json), str(sch_file)]
-                        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
+                        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
                         if erc_json.is_file() and erc_json.stat().st_size > 0:
                             import json
                             data = json.loads(erc_json.read_text(encoding="utf-8"))

@@ -32,3 +32,4 @@ books/*
 *.kicad_prl.lock
 *.kicad_pcb-bak
 fp-info-cache
+*.rpt

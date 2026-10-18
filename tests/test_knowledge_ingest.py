@@ -202,6 +202,7 @@ def test_synthetic_pdf_ingestion_and_idempotence(tmp_path: Path):
     assert books3[0].chunks_count == res1.chunks_count
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not REAL_BOOKS_DIR.exists(), reason="Real books directory not present")
 def test_real_small_book_ingestion(tmp_path: Path):
     """Test ingestion of a real small textbook if available in books/."""

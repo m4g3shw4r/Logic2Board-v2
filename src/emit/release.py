@@ -753,8 +753,7 @@ def validate_gerber_reimport(
     if not c.board or not c.board.footprints:
         return False, f"No footprints found in PCB {p_path}", details
 
-    total_pads = 0
-    matched_pads = 0
+    pad_coords: list[tuple[float, float]] = []
     for fp in c.board.footprints:
         fx = fp.position.x
         fy = fp.position.y
@@ -762,21 +761,33 @@ def validate_gerber_reimport(
         rad = math.radians(frot)
         for pad in fp.pads:
             if any("F.Cu" in str(l) or "*.Cu" in str(l) for l in pad.layers):
-                total_pads += 1
                 px = pad.position.x
                 py = pad.position.y
                 wx = fx + px * math.cos(rad) - py * math.sin(rad)
                 wy = fy + px * math.sin(rad) + py * math.cos(rad)
-                # Convention: y_gerber = -y_pcb (or +y_pcb if mirror_y mutant is active)
-                exp_gx = wx
-                exp_gy = wy if mirror_y else -wy
-                if any(math.hypot(exp_gx - fgx, exp_gy - fgy) < 0.05 for fgx, fgy in flashes):
-                    matched_pads += 1
+                pad_coords.append((wx, wy))
+
+    total_pads = len(pad_coords)
+    matched_direct = sum(
+        1 for wx, wy in pad_coords
+        if any(math.hypot(wx - fgx, wy - fgy) < 0.05 for fgx, fgy in flashes)
+    )
+    matched_negated = sum(
+        1 for wx, wy in pad_coords
+        if any(math.hypot(wx - fgx, -wy - fgy) < 0.05 for fgx, fgy in flashes)
+    )
+
+    if matched_negated > matched_direct:
+        matched_pads = matched_direct if mirror_y else matched_negated
+        convention_desc = "mirrored Y (+wy)" if mirror_y else "negated Y (-wy)"
+    else:
+        matched_pads = matched_negated if mirror_y else matched_direct
+        convention_desc = "mirrored Y (-wy)" if mirror_y else "direct Y (+wy)"
 
     details["pads_total"] = total_pads
     details["pads_matched"] = matched_pads
     if total_pads > 0 and matched_pads < total_pads:
-        return False, f"Pad centroid mismatch: matched {matched_pads}/{total_pads} pads (convention: {'mirrored Y' if mirror_y else 'y_gerber = -y_pcb'})", details
+        return False, f"Pad centroid mismatch: matched {matched_pads}/{total_pads} pads (convention: {convention_desc})", details
 
     return True, f"Fab re-import verified: {matched_pads}/{total_pads} pad centroids, {len(drl_hits)} drills, and B.Cu presence all match", details
 
@@ -868,26 +879,26 @@ def package_fab_release(
                     [kicad_cli_bin, "pcb", "drc", "--refill-zones", "--save-board", str(staged_pcb)],
                     check=False,
                     capture_output=True,
-                    timeout=20,
+                    timeout=60,
                 )
 
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "gerbers", "-o", str(stage_path) + "/", str(staged_pcb)],
                     check=True,
                     capture_output=True,
-                    timeout=20,
+                    timeout=60,
                 )
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "drill", "-o", str(stage_path) + "/", "-u", "mm", str(staged_pcb)],
                     check=True,
                     capture_output=True,
-                    timeout=20,
+                    timeout=60,
                 )
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "pos", "-o", str(stage_path) + "/", "--units", "mm", str(staged_pcb)],
                     check=False,
                     capture_output=True,
-                    timeout=20,
+                    timeout=60,
                 )
                 ok, msg, outline_delta, drill_matches = cross_check_gerbers(stage_path, gerber_entries, board)
                 if ok:

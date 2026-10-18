@@ -4,7 +4,7 @@
 
 - **Current State:** Phase 21 (CLI Revamp & Turnkey Text-to-Gerber Release Pipeline: `l2b build`, `l2b plan`, `l2b check`, `l2b release`) successfully landed and verified.
 - **Environment:** Clean CPU-only virtual environment (.venv) with PyTorch 2.14.1+cpu (0 CUDA/NVIDIA packages).
-- **Test Count:** **582 active runnable tests passing, 0 failing** (557 collected, 3 skipped, 5 live network tests deselected).
+- **Test Count:** **585 active runnable tests passing, 0 failing** (557 collected, 3 skipped, 5 live network tests deselected).
 - **Fixture Integrity:** All fixture files under `tests/fixtures/` are 100% untouched and hash-verified.
 
 ---

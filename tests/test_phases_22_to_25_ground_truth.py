@@ -118,21 +118,19 @@ def test_d1_kicad_cli_erc_20_demo_specs(tmp_path: Path):
         assert len(errors) == 0, f"Demo spec {name} failed ERC with {len(errors)} errors: {errors}"
 
 
-def test_d1_kicad_cli_pcb_drc_demo_specs(tmp_path: Path):
+def test_d1_kicad_cli_pcb_drc_demo_specs(tmp_path: Path, routed_baseline: dict[str, Any]):
     """Verify representative demo specs pass 7-gate pipeline including kicad-cli pcb drc with 0 errors and 0 unconnected."""
     kicad_bin = shutil.which("kicad-cli")
     if not kicad_bin:
         pytest.skip("kicad-cli not found on PATH")
 
-    spec = DesignSpec(vin_min=10.0, vin_max=14.0, vout=3.3, iout=1.0, topology="buck")
-    circuit = synthesize_circuit(spec)
-
     pcb_p = tmp_path / "buck_demo.kicad_pcb"
     sch_p = tmp_path / "buck_demo.kicad_sch"
-    emit_pcb(circuit, pcb_p)
-    emit_schematic(circuit, sch_p)
+    shutil.copy2(routed_baseline["pcb"], pcb_p)
+    shutil.copy2(routed_baseline["sch"], sch_p)
+    circuit = routed_baseline["circuit"]
 
-    rep = run_all_gates(pcb_p, sch_p, circuit=circuit, route_if_unrouted=True)
+    rep = run_all_gates(pcb_p, sch_p, circuit=circuit, route_if_unrouted=False)
     assert rep["all_passed"] is True, f"7-gate check failed: {rep['gates']}"
 
     g6 = rep["gates"]["gate_6_kicad_drc"]
@@ -146,15 +144,13 @@ def test_d1_kicad_cli_pcb_drc_demo_specs(tmp_path: Path):
 # =============================================================================
 
 
-def test_d1_kicad_export_cross_check_and_spice(tmp_path: Path):
+def test_d1_kicad_export_cross_check_and_spice(tmp_path: Path, emitted_baselines: dict[str, Any]):
     """Verify package_fab_release uses kicad-cli export + cross-check (<1um) and simulate_emitted_schematic simulates schematic."""
-    spec = DesignSpec(vin_min=10.0, vin_max=14.0, vout=3.3, iout=1.0, topology="buck")
-    circuit = synthesize_circuit(spec)
-
+    base = emitted_baselines["buck"]
     pcb_p = tmp_path / "release_test.kicad_pcb"
     sch_p = tmp_path / "release_test.kicad_sch"
-    emit_pcb(circuit, pcb_p)
-    emit_schematic(circuit, sch_p)
+    shutil.copy2(base["pcb"], pcb_p)
+    shutil.copy2(base["sch"], sch_p)
 
     out_dir = tmp_path / "fab_release_out"
     bundle = package_fab_release(pcb_p, output_dir=out_dir)
@@ -176,15 +172,12 @@ def test_d1_kicad_export_cross_check_and_spice(tmp_path: Path):
 # =============================================================================
 
 
-def test_d2_mutation_testing_harness(tmp_path: Path):
+def test_d2_mutation_testing_harness(tmp_path: Path, routed_baseline: dict[str, Any]):
     """Verify that run_mutation_suite achieves c_gate >= 0.95 across all 7 fault classes."""
-    spec = DesignSpec(vin_min=10.0, vin_max=14.0, vout=3.3, iout=1.0, topology="buck")
-    circuit = synthesize_circuit(spec)
-
     pcb_p = tmp_path / "mut_base.kicad_pcb"
     sch_p = tmp_path / "mut_base.kicad_sch"
-    emit_pcb(circuit, pcb_p)
-    emit_schematic(circuit, sch_p)
+    shutil.copy2(routed_baseline["pcb"], pcb_p)
+    shutil.copy2(routed_baseline["sch"], sch_p)
 
     res = run_mutation_suite(pcb_p, sch_p, trials_per_class=5)
     assert res["all_passed"] is True, f"Mutation harness failed threshold: {res['classes']}"
@@ -195,10 +188,20 @@ def test_d2_mutation_testing_harness(tmp_path: Path):
 
 
 # =============================================================================
-# 4. Decision D3: 500-Case Parametric Sweep
+# 4. Decision D3: Parametric Sweep
 # =============================================================================
 
 
+def test_d3_25_case_parametric_sweep():
+    """Verify run_parametric_sweep passes 25/25 fast sweep with 0 invariant failures."""
+    res = run_parametric_sweep(n_cases=25, drc_sample_size=5)
+    assert res["all_passed"] is True, f"Sweep failed {res['failed_count']} cases: {res['failures'][:5]}"
+    assert res["passed_count"] == 25
+    assert res["failed_count"] == 0
+    assert res["sampled_erc_all_passed"] is True
+
+
+@pytest.mark.slow
 def test_d3_500_case_parametric_sweep():
     """Verify run_parametric_sweep passes 500/500 cases with 0 invariant failures."""
     res = run_parametric_sweep(n_cases=500, drc_sample_size=10)

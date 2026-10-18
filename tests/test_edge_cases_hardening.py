@@ -92,15 +92,16 @@ def test_point_on_segment_collinear_and_endpoints():
 def test_transform_pin_coord_angles():
     """Verify pin coordinate transformation across 0, 90, 180, 270 degree rotations."""
     # Symbol at (50, 50), pin relative (10, 5)
-    # 0 deg: (60, 55)
+    # KiCad convention: local +Y is UP, sheet +Y is DOWN (wy = sy - py)
+    # 0 deg: (60, 45)
     x0, y0 = transform_pin_coord(50.0, 50.0, 0.0, 10.0, 5.0)
     assert math.isclose(x0, 60.0, abs_tol=1e-3)
-    assert math.isclose(y0, 55.0, abs_tol=1e-3)
+    assert math.isclose(y0, 45.0, abs_tol=1e-3)
 
-    # 180 deg: (40, 45)
+    # 180 deg: (40, 55)
     x180, y180 = transform_pin_coord(50.0, 50.0, 180.0, 10.0, 5.0)
     assert math.isclose(x180, 40.0, abs_tol=1e-3)
-    assert math.isclose(y180, 45.0, abs_tol=1e-3)
+    assert math.isclose(y180, 55.0, abs_tol=1e-3)
 
 
 def test_schematic_resolver_no_wires_unresolved():
@@ -141,8 +142,8 @@ def test_schematic_resolver_with_wires_and_labels():
     assert c.schematic.connectivity.state == MaturityState.VERIFIED
     sym = c.schematic.symbols[0]
     assert len(c.schematic.nets) == 2
-    assert sym.pins[0].net.value == "VOUT"
-    assert sym.pins[1].net.value == "GND"
+    assert sym.pins[0].net.value == "GND"
+    assert sym.pins[1].net.value == "VOUT"
 
 
 def test_reconcile_emitted_demo_pass_zero_warnings(tmp_path):

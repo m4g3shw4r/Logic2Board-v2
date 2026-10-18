@@ -254,6 +254,7 @@ async def test_fetch_and_convert_part_execution(tmp_path: Path) -> None:
     assert Path(res["footprint_path"]).exists()
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_run_freerouting_execution(tmp_path: Path) -> None:
     """Verify run_freerouting runs Specctra pipeline in isolated staging."""

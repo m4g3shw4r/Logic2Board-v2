@@ -10,19 +10,14 @@ from src.verification.gates import run_all_gates
 from src.verification.mutation import FAULT_CLASSES, run_mutation_suite
 
 
-def test_mutation_suite_control_and_attribution(tmp_path: Path):
-    """Verify unmutated control passes, designated gates attribute caught defects, and ablation drops caught < 20%."""
-    spec = DesignSpec(vin_min=10.0, vin_max=14.0, vout=3.3, iout=1.0, topology="buck")
-    circuit = synthesize_circuit(spec)
+import shutil
 
+def test_mutation_suite_control_and_attribution(tmp_path: Path, routed_baseline: dict):
+    """Verify unmutated control passes, designated gates attribute caught defects, and ablation drops caught < 20%."""
     pcb_p = tmp_path / "base.kicad_pcb"
     sch_p = tmp_path / "base.kicad_sch"
-    emit_pcb(circuit, pcb_p)
-    emit_schematic(circuit, sch_p)
-
-    # Route baseline so unmutated control passes all 7 gates cleanly
-    ctrl_route = run_all_gates(pcb_path=pcb_p, sch_path=sch_p, circuit=circuit, route_if_unrouted=True)
-    assert ctrl_route["all_passed"] is True, f"Routing failed: {ctrl_route}"
+    shutil.copy2(routed_baseline["pcb"], pcb_p)
+    shutil.copy2(routed_baseline["sch"], sch_p)
 
     res = run_mutation_suite(pcb_p, sch_p, trials_per_class=5)
 

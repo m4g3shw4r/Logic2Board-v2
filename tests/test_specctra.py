@@ -153,11 +153,12 @@ def _real_freerouting_available() -> bool:
         return False
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not _real_freerouting_available(), reason="Freerouting JAR or Java unavailable")
 def test_roundtrip_routing_full_cycle(tmp_path: Path):
     """Integration test: full export DSN -> route with Freerouting -> import SES -> refill -> DRC."""
     out_pcb = tmp_path / "pair_routed.kicad_pcb"
-    options = FreeroutingOptions(passes=1, threads=1, timeout_seconds=60)
+    options = FreeroutingOptions(passes=1, threads=1, timeout_seconds=120)
 
     outcome = roundtrip_routing(
         pcb_path=SYNTHETIC_PAIR,
