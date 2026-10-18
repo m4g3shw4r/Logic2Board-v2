@@ -240,10 +240,15 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
 
         bypass_caps: list[ComponentInstance] = []
         ctrl_resistors: list[ComponentInstance] = []
+        mcu_warnings: list[str] = []
 
-        if mpn_up.startswith("STM32") and mcu.package != "SOIC-8":
+        if mpn_up.startswith("STM32"):
             mcu_pkg_name = "LQFP-48"
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            if (mcu.package or "").strip().upper() not in ("", "LQFP-48"):
+                mcu_warnings.append(
+                    f"U_MCU: supplied package {mcu.package!r} disagrees with MPN {mcu.mpn!r}; resolved to {mcu_pkg_name}"
+                )
             mcu_px = 15.0
             mcu_py = 28.0
             mcu_pins = [
@@ -327,6 +332,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="MCU Local Decoupling VDDA (<=3.5mm)",
                     placement_x=round(p9[0] - 2.0, 3),
                     placement_y=p9[1],
+                    decoupling_pad_xy=p9,
                     schematic_x=25.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -341,6 +347,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="MCU Local Decoupling VDD_1 (<=3.5mm)",
                     placement_x=p24[0],
                     placement_y=round(p24[1] + 2.1, 3),
+                    decoupling_pad_xy=p24,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -355,6 +362,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="MCU Local Decoupling VDD_2 (<=3.5mm)",
                     placement_x=round(p36[0] + 2.0, 3),
                     placement_y=p36[1],
+                    decoupling_pad_xy=p36,
                     schematic_x=55.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -369,6 +377,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="MCU Local Decoupling VDD_3 (<=3.5mm)",
                     placement_x=p48[0],
                     placement_y=round(p48[1] - 2.0, 3),
+                    decoupling_pad_xy=p48,
                     schematic_x=70.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -436,6 +445,10 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         elif mpn_up.startswith("ESP32"):
             mcu_pkg_name = "ESP32-WROOM-32"
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            if (mcu.package or "").strip().upper() not in ("", "ESP32-WROOM-32"):
+                mcu_warnings.append(
+                    f"U_MCU: supplied package {mcu.package!r} disagrees with MPN {mcu.mpn!r}; resolved to {mcu_pkg_name}"
+                )
             mcu_px = 15.0
             mcu_py = 23.0
             pin_dict = {}
@@ -484,6 +497,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="ESP32 3V3 Local Decoupling (<=3.5mm from Pad 2)",
                     placement_x=round(p2[0] - 2.0, 3),
                     placement_y=p2[1],
+                    decoupling_pad_xy=p2,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -603,6 +617,10 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         elif mpn_up.startswith("RP2040"):
             mcu_pkg_name = "QFN-56"
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            if (mcu.package or "").strip().upper() not in ("", "QFN-56", "QFN-56-1EP_7X7MM_P0.4MM_EP3.2X3.2MM"):
+                mcu_warnings.append(
+                    f"U_MCU: supplied package {mcu.package!r} disagrees with MPN {mcu.mpn!r}; resolved to {mcu_pkg_name}"
+                )
             mcu_px = 15.0
             mcu_py = 28.0
             pin_dict = {}
@@ -647,6 +665,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 schematic_y=150.0,
                 ref_offset_y=0.0,
             )
+            p44 = get_component_pad_position(u_mcu, "44")
+            p42 = get_component_pad_position(u_mcu, "42")
             bypass_caps = [
                 ComponentInstance(
                     ref="C_DVDD",
@@ -658,6 +678,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="RP2040 VREG_VOUT 1.1V Core Decoupling (1uF within 3.5mm)",
                     placement_x=20.4,
                     placement_y=25.4,
+                    decoupling_pad_xy=p42,
                     schematic_x=40.0,
                     schematic_y=140.0,
                     ref_offset_y=-1.6,
@@ -714,6 +735,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     description="MCU Local Decoupling (<=3.5mm from Pad 44)",
                     placement_x=17.2,
                     placement_y=22.5,
+                    decoupling_pad_xy=p44,
                     schematic_x=40.0,
                     schematic_y=160.0,
                     ref_offset_y=-1.6,
@@ -901,7 +923,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 )
             ]
             ctrl_resistors = []
-            mcu_pkg_name = mcu.package if mcu.package else (profile.package if profile.package else "SOIC-8")
+            mcu_pkg_name = profile.package if profile.package else "SOIC-8"
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
             mcu_px = 15.0
             mcu_py = 28.0
@@ -924,6 +946,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         circuit.components.append(u_mcu)
         circuit.components.extend(bypass_caps)
         circuit.components.extend(ctrl_resistors)
+        circuit.warnings.extend(mcu_warnings)
 
     # 3. Add I2C Pullup Resistors
     has_i2c = any(p.interface.upper() == "I2C" for p in por.peripherals)
@@ -1181,7 +1204,7 @@ def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:
         mpn_up = (comp.mpn or comp.value or "").upper()
         mcu_key = None
         for k in REQUIRED_FUNCTIONS:
-            if k in mpn_up and comp.package != "SOIC-8":
+            if k in mpn_up:
                 mcu_key = k
                 break
 
@@ -1263,6 +1286,8 @@ def build_from_por_file(por_path: Path | str, output_dir: Path | str) -> Emitted
     )
 
     review_res = generate_review_report(pcb_file, domain="all")
+    mismatch_warnings = list(getattr(circuit, "warnings", []))
+    review_res.warnings.extend(mismatch_warnings)
 
     date_code = datetime.date.today().strftime("%Y%m%d")
     release_name = f"{por.author}_BOARD_{por.project_name}_{date_code}"
@@ -1291,6 +1316,9 @@ def build_from_por_file(por_path: Path | str, output_dir: Path | str) -> Emitted
             "passed": review_res.passed_count,
             "failed": review_res.failed_count,
             "unknown": review_res.unknown_count,
+            "warnings": review_res.warnings,
+            "failed_ids": [r.fact_id for r in review_res.results if not r.passed],
+            "failed_descriptions": [r.description for r in review_res.results if not r.passed],
         },
     }
 

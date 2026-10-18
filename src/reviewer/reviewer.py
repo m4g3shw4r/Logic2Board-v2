@@ -51,6 +51,14 @@ class ReviewResultItem:
     target_type: str = "board"  # "board" | "net"
     target_name: str = "board"
 
+    @property
+    def passed(self) -> bool:
+        return self.verdict == "PASS"
+
+    @property
+    def description(self) -> str:
+        return self.message
+
 
 @dataclass
 class NetReview:
@@ -68,6 +76,7 @@ class ReviewReport:
     results: list[ReviewResultItem] = field(default_factory=list)
     domain: str = "all"
     max_unknown_allowed: int = 0
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def passed_count(self) -> int:

@@ -1314,6 +1314,7 @@ class Component(BaseModel):
     rotation: float = 0.0
     pads: list[Any] = Field(default_factory=list)
     graphic_texts: list[SilkscreenText] = Field(default_factory=list)
+    decoupling_pad_xy: tuple[float, float] | None = None
 
     def __init__(
         self,
@@ -1329,10 +1330,13 @@ class Component(BaseModel):
         rotation: float = 0.0,
         pads: list[Any] | None = None,
         graphic_texts: list[SilkscreenText] | None = None,
+        decoupling_pad_xy: tuple[float, float] | None = None,
         **kwargs,
     ):
         r = ref or reference or kwargs.get("reference", "")
         kwargs["reference"] = r
+        if decoupling_pad_xy is not None:
+            kwargs["decoupling_pad_xy"] = decoupling_pad_xy
         if value is not None:
             kwargs["value"] = value
         if footprint is not None:
@@ -1418,6 +1422,10 @@ class Circuit(BaseModel):
     findings: list[Finding] = Field(
         default_factory=list,
         description="Validation and DRC findings",
+    )
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Emission and lint warnings",
     )
     raw_components: list[Component] = Field(
         default_factory=list,

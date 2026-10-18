@@ -192,6 +192,8 @@ def run_all_gates(
             "unknown_count": rev_report.unknown_count,
             "unknown_fact_ids": rev_report.unknown_fact_ids,
             "unknown_by_domain": rev_report.unknown_by_domain,
+            "failed_ids": [r.fact_id for r in rev_report.results if not r.passed],
+            "failed_descriptions": [r.description for r in rev_report.results if not r.passed],
         }
     except Exception as e:
         g4_pass = False
