@@ -433,6 +433,12 @@ def generate_pcb_sexpr(
         '    (pad_to_paste_clearance -0.05)',
         '    (pad_to_paste_clearance_ratio 0)',
         '  )',
+        '  (net_class "Default" "Default net class"',
+        '    (clearance 0.2)',
+        '    (trace_width 0.25)',
+        '    (via_dia 0.8)',
+        '    (via_drill 0.4)',
+        '  )',
     ]
 
     # 1. Nets declarations
