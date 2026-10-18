@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import re
 import uuid
 from typing import Any
 
@@ -68,7 +69,12 @@ def _pcb_component_position(
         return (cx, cy, 0.0)
 
     # Decoupling caps within 3.5mm to 4.75mm of U1
-    c_offset = 4.75 if top == "ldo" else 3.5
+    u1_fp = ""
+    for comp_item in getattr(circuit, "components", []):
+        if comp_item.ref == "U1":
+            u1_fp = (comp_item.footprint or "").lower()
+            break
+    c_offset = 4.75 if (top == "ldo" or "soic" in u1_fp or "so-8" in u1_fp) else 3.5
     if ref == "C1":
         return (cx - c_offset, cy, 0.0)
     if ref == "C2":
@@ -220,7 +226,7 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
             pads.append(f'    (pad "{idx}" smd rect (at 3.5 {2.6 - (idx - 29) * 0.4:.3f}) (size 0.8 0.25) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
         for idx in range(43, 57):
             pads.append(f'    (pad "{idx}" smd rect (at {2.6 - (idx - 43) * 0.4:.3f} -3.5) (size 0.25 0.8) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
-        pads.append(f'    (pad "57" smd rect (at 0.0 0.0) (size 5.6 5.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("57")})')
+        pads.append(f'    (pad "57" smd rect (at 0.0 0.0) (size 3.2 3.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("57")})')
 
     elif "lga-8" in lib or "lga8" in lib or "bme280" in lib:
         for idx in range(1, 5):
@@ -240,37 +246,54 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
 def _get_footprint_extents(comp: ComponentInstance) -> tuple[float, float]:
     """Return effective courtyard (width, height) in mm for collision checking."""
     lib = comp.footprint.lower()
+    base_w, base_h = (3.5, 3.5)
+    known = True
     if "pinheader_1x02" in lib or "conn_01x02" in lib:
-        return (3.5, 6.0)
-    if "testpoint" in lib:
-        return (2.0, 2.0)
-    if "c_0805" in lib:
-        return (2.8, 1.8)
-    if "c_0603" in lib or "r_0603" in lib:
-        return (2.2, 1.4)
-    if "l_7.3x7.3" in lib:
-        return (8.2, 8.2)
-    if "sod-123" in lib:
-        return (4.2, 2.2)
-    if "sot-223" in lib:
-        return (6.5, 6.8)
-    if "soic-8" in lib:
-        return (6.0, 5.2)
-    if "tssop-8" in lib:
-        return (4.0, 7.0)
-    if "qfn-16" in lib:
-        return (4.0, 4.0)
-    if "lqfp-48" in lib or "lqfp48" in lib:
-        return (4.4, 4.4)
-    if "esp32" in lib or "wroom" in lib:
-        return (4.4, 4.4)
-    if "qfn-56" in lib or "qfn56" in lib:
-        return (4.4, 4.4)
-    if "lga-8" in lib or "lga8" in lib or "bme280" in lib:
-        return (3.0, 3.0)
-    if "to-252" in lib:
-        return (8.0, 11.0)
-    return (3.5, 3.5)
+        base_w, base_h = (3.5, 6.0)
+    elif "testpoint" in lib:
+        base_w, base_h = (2.0, 2.0)
+    elif "c_0805" in lib or "led_0805" in lib:
+        base_w, base_h = (2.8, 1.8)
+    elif "c_0603" in lib or "r_0603" in lib:
+        base_w, base_h = (2.2, 1.4)
+    elif "l_7.3x7.3" in lib:
+        base_w, base_h = (8.2, 8.2)
+    elif "sod-123" in lib:
+        base_w, base_h = (4.2, 2.2)
+    elif "sot-223" in lib:
+        base_w, base_h = (6.5, 6.8)
+    elif "soic-8" in lib or "so-8" in lib:
+        base_w, base_h = (6.0, 5.2)
+    elif "tssop-8" in lib:
+        base_w, base_h = (4.0, 7.0)
+    elif "qfn-16" in lib:
+        base_w, base_h = (4.0, 4.0)
+    elif "lga-8" in lib or "lga8" in lib or "bme280" in lib:
+        base_w, base_h = (3.0, 3.0)
+    elif "to-252" in lib or "dpak" in lib:
+        base_w, base_h = (8.0, 11.0)
+    elif any(k in lib for k in ("lqfp", "esp32", "wroom", "qfn-56", "qfn56")):
+        known = False
+    else:
+        known = False
+
+    # Derive true pad physical span for multi-pin packages (ESP32, LQFP-48, QFN-56)
+    if not known:
+        pads = _footprint_pad_defs(comp, {})
+        max_pad_x = 0.0
+        max_pad_y = 0.0
+        for pad_line in pads:
+            m_at = re.search(r'\(at\s+([-0-9.]+)\s+([-0-9.]+)\)', pad_line)
+            m_sz = re.search(r'\(size\s+([-0-9.]+)\s+([-0-9.]+)\)', pad_line)
+            if m_at and m_sz:
+                rx, ry = float(m_at.group(1)), float(m_at.group(2))
+                pw, ph = float(m_sz.group(1)), float(m_sz.group(2))
+                max_pad_x = max(max_pad_x, abs(rx) + pw / 2.0)
+                max_pad_y = max(max_pad_y, abs(ry) + ph / 2.0)
+
+        if max_pad_x > 0.0 or max_pad_y > 0.0:
+            return (max(base_w, 2.0 * max_pad_x + 0.6), max(base_h, 2.0 * max_pad_y + 0.6))
+    return (base_w, base_h)
 
 
 def validate_board_placement(
@@ -308,6 +331,25 @@ def validate_board_placement(
                 f"Component {comp.ref} ({comp.footprint}) exceeds board boundaries "
                 f"[{xmin:.2f}, {xmax:.2f}]x[{ymin:.2f}, {ymax:.2f}] on {width_mm}x{height_mm}mm board."
             )
+
+        # Check every individual pad's world bounding box
+        pads = _footprint_pad_defs(comp, {})
+        for pad_line in pads:
+            m_at = re.search(r'\(at\s+([-0-9.]+)\s+([-0-9.]+)\)', pad_line)
+            m_sz = re.search(r'\(size\s+([-0-9.]+)\s+([-0-9.]+)\)', pad_line)
+            if m_at and m_sz:
+                rx, ry = float(m_at.group(1)), float(m_at.group(2))
+                pw, ph = float(m_sz.group(1)), float(m_sz.group(2))
+                p_xmin = (px + rx) - pw / 2.0
+                p_xmax = (px + rx) + pw / 2.0
+                p_ymin = (py + ry) - ph / 2.0
+                p_ymax = (py + ry) + ph / 2.0
+                if p_xmin < 0.2 or p_xmax > width_mm - 0.2 or p_ymin < 0.2 or p_ymax > height_mm - 0.2:
+                    raise PlacementInfeasibleError(
+                        f"Pad of {comp.ref} ({comp.footprint}) exceeds board boundaries "
+                        f"[{p_xmin:.2f}, {p_xmax:.2f}]x[{p_ymin:.2f}, {p_ymax:.2f}] on {width_mm}x{height_mm}mm board."
+                    )
+
         boxes[comp.ref] = (xmin, xmax, ymin, ymax)
 
     # Collision check between all pairs
@@ -333,6 +375,8 @@ def generate_pcb_sexpr(
     # Validate placement feasibility
     validate_board_placement(circuit, board_size)
 
+    target_vin = getattr(circuit, "vin", 12.0)
+    target_iout = getattr(circuit, "iout", 1.0)
     lines: list[str] = [
         '(kicad_pcb',
         '  (version 20240108)',
@@ -340,6 +384,7 @@ def generate_pcb_sexpr(
         '  (generator_version "1.0.0")',
         '  (title_block',
         f'    (comment 1 "target_vout_v={circuit.vout}")',
+        f'    (comment 2 "target_vin_v={target_vin} target_iout_a={target_iout}")',
         '  )',
         '  (general',
         '    (thickness 1.6)',
@@ -447,7 +492,12 @@ def generate_pcb_sexpr(
     vin_code = net_map.get("VIN", 2)
     vout_code = net_map.get("VOUT", 3)
 
-    c_offset = 4.75 if circuit.topology == "ldo" else 3.5
+    u1_fp = ""
+    for comp_item in getattr(circuit, "components", []):
+        if comp_item.ref == "U1":
+            u1_fp = (comp_item.footprint or "").lower()
+            break
+    c_offset = 4.75 if (circuit.topology == "ldo" or "soic" in u1_fp or "so-8" in u1_fp) else 3.5
 
     # VIN power rail (width = 1.05 mm >= 20.0 mil)
     lines.append(f'  (segment (start 2.5 {cy:.2f}) (end {cx - 10.0:.2f} {cy:.2f}) (width 1.05) (layer "F.Cu") (net {vin_code}))')

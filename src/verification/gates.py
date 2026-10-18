@@ -11,12 +11,17 @@ Gate 7 — Provenance Gate: 0 skeleton or unverified parts (check_provenance_gat
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 from typing import Any
+
+_GATE5_ERC_CACHE: dict[str, dict[str, Any]] = {}
+_GATE6_DRC_CACHE: dict[str, tuple[list[str], list[str]]] = {}
 
 from src.fabs.checker import validate_board_against_fab
 from src.fabs.db import load_fab
@@ -197,38 +202,44 @@ def run_all_gates(
     # -------------------------------------------------------------------------
     g5_pass = False
     if sch_p and sch_p.is_file() and shutil.which("kicad-cli"):
-        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_erc:
-            tmp_erc_path = Path(tmp_erc.name)
-        try:
-            cmd = ["kicad-cli", "sch", "erc", "--format", "json", "-o", str(tmp_erc_path), str(sch_p)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
-            erc_errors: list[str] = []
-            if tmp_erc_path.is_file() and tmp_erc_path.stat().st_size > 0:
-                erc_data = json.loads(tmp_erc_path.read_text(encoding="utf-8"))
-                violations = list(erc_data.get("violations", []))
-                for sheet in erc_data.get("sheets", []):
-                    violations.extend(sheet.get("violations", []))
-                for v in violations:
-                    if v.get("severity") == "error":
-                        erc_errors.append(f"{v.get('type')}: {v.get('description')}")
-                g5_pass = (len(erc_errors) == 0)
-                report["gates"]["gate_5_kicad_erc"] = {
-                    "status": "PASS" if g5_pass else "FAIL",
-                    "errors_count": len(erc_errors),
-                    "errors": erc_errors,
-                }
-            else:
+        erc_hash = hashlib.sha256(sch_p.read_bytes()).hexdigest()
+        if erc_hash in _GATE5_ERC_CACHE:
+            report["gates"]["gate_5_kicad_erc"] = copy.deepcopy(_GATE5_ERC_CACHE[erc_hash])
+            g5_pass = (report["gates"]["gate_5_kicad_erc"].get("status") == "PASS")
+        else:
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_erc:
+                tmp_erc_path = Path(tmp_erc.name)
+            try:
+                cmd = ["kicad-cli", "sch", "erc", "--format", "json", "-o", str(tmp_erc_path), str(sch_p)]
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+                erc_errors: list[str] = []
+                if tmp_erc_path.is_file() and tmp_erc_path.stat().st_size > 0:
+                    erc_data = json.loads(tmp_erc_path.read_text(encoding="utf-8"))
+                    violations = list(erc_data.get("violations", []))
+                    for sheet in erc_data.get("sheets", []):
+                        violations.extend(sheet.get("violations", []))
+                    for v in violations:
+                        if v.get("severity") == "error":
+                            erc_errors.append(f"{v.get('type')}: {v.get('description')}")
+                    g5_pass = (len(erc_errors) == 0)
+                    report["gates"]["gate_5_kicad_erc"] = {
+                        "status": "PASS" if g5_pass else "FAIL",
+                        "errors_count": len(erc_errors),
+                        "errors": erc_errors,
+                    }
+                else:
+                    g5_pass = False
+                    report["gates"]["gate_5_kicad_erc"] = {
+                        "status": "UNDETERMINED" if proc.returncode != 0 else "FAIL",
+                        "errors_count": 1,
+                        "errors": [f"ERC report missing or empty (proc returncode={proc.returncode})"],
+                    }
+                _GATE5_ERC_CACHE[erc_hash] = copy.deepcopy(report["gates"]["gate_5_kicad_erc"])
+            except Exception as e:
                 g5_pass = False
-                report["gates"]["gate_5_kicad_erc"] = {
-                    "status": "UNDETERMINED" if proc.returncode != 0 else "FAIL",
-                    "errors_count": 1,
-                    "errors": [f"ERC report missing or empty (proc returncode={proc.returncode})"],
-                }
-        except Exception as e:
-            g5_pass = False
-            report["gates"]["gate_5_kicad_erc"] = {"status": "FAIL", "error": str(e)}
-        finally:
-            tmp_erc_path.unlink(missing_ok=True)
+                report["gates"]["gate_5_kicad_erc"] = {"status": "FAIL", "error": str(e)}
+            finally:
+                tmp_erc_path.unlink(missing_ok=True)
     else:
         g5_pass = False
         report["gates"]["gate_5_kicad_erc"] = {"status": "UNDETERMINED", "passed": False, "reason": "No schematic or kicad-cli missing"}
@@ -276,49 +287,55 @@ def run_all_gates(
             finally:
                 tmp_chk_path.unlink(missing_ok=True)
 
-        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_drc:
-            tmp_drc_path = Path(tmp_drc.name)
-        try:
-            cmd = [kicad_bin, "pcb", "drc", "--format", "json", "--refill-zones", "-o", str(tmp_drc_path), str(target_pcb)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
-            drc_errors: list[str] = []
-            unconnected: list[str] = []
-            if tmp_drc_path.is_file() and tmp_drc_path.stat().st_size > 0:
-                drc_data = json.loads(tmp_drc_path.read_text(encoding="utf-8"))
-                for v in drc_data.get("violations", []):
-                    if v.get("severity") == "error":
-                        drc_errors.append(f"{v.get('type')}: {v.get('description')}")
-                for u in drc_data.get("unconnected_items", []):
-                    unconnected.append(u.get("description", "Missing connection"))
-
+        drc_errors: list[str] = []
+        unconnected: list[str] = []
+        drc_hash = hashlib.sha256(target_pcb.read_bytes()).hexdigest()
+        if drc_hash in _GATE6_DRC_CACHE:
+            drc_errors, unconnected = copy.deepcopy(_GATE6_DRC_CACHE[drc_hash])
             g6_pass = (len(drc_errors) == 0 and len(unconnected) == 0)
+        else:
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_drc:
+                tmp_drc_path = Path(tmp_drc.name)
+            try:
+                cmd = [kicad_bin, "pcb", "drc", "--format", "json", "--refill-zones", "-o", str(tmp_drc_path), str(target_pcb)]
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+                if tmp_drc_path.is_file() and tmp_drc_path.stat().st_size > 0:
+                    drc_data = json.loads(tmp_drc_path.read_text(encoding="utf-8"))
+                    for v in drc_data.get("violations", []):
+                        if v.get("severity") == "error":
+                            drc_errors.append(f"{v.get('type')}: {v.get('description')}")
+                    for u in drc_data.get("unconnected_items", []):
+                        unconnected.append(u.get("description", "Missing connection"))
 
-            # SPICE verification cross-check
-            spice_ok = False
-            if sch_p and sch_p.is_file():
-                try:
-                    s_res = simulate_emitted_schematic(sch_p)
-                    spice_ok = bool(s_res) and all(s.status == "PASS" for s in s_res)
-                except Exception:
-                    spice_ok = False
-            else:
+                g6_pass = (len(drc_errors) == 0 and len(unconnected) == 0)
+                _GATE6_DRC_CACHE[drc_hash] = (copy.deepcopy(drc_errors), copy.deepcopy(unconnected))
+            except Exception as e:
+                g6_pass = False
+                report["gates"]["gate_6_kicad_drc"] = {"status": "FAIL", "error": str(e)}
+            finally:
+                tmp_drc_path.unlink(missing_ok=True)
+
+        # SPICE verification cross-check
+        spice_ok = False
+        if sch_p and sch_p.is_file():
+            try:
+                s_res = simulate_emitted_schematic(sch_p)
+                spice_ok = bool(s_res) and all(s.status == "PASS" for s in s_res)
+            except Exception:
                 spice_ok = False
+        else:
+            spice_ok = False
 
-            report["gates"]["gate_6_kicad_drc"] = {
-                "status": "PASS" if (g6_pass and spice_ok) else "FAIL",
-                "target_pcb": str(target_pcb),
-                "drc_errors_count": len(drc_errors),
-                "unconnected_count": len(unconnected),
-                "spice_simulation_passed": spice_ok,
-                "drc_errors": drc_errors,
-                "unconnected_items": unconnected,
-            }
-            g6_pass = g6_pass and spice_ok
-        except Exception as e:
-            g6_pass = False
-            report["gates"]["gate_6_kicad_drc"] = {"status": "FAIL", "error": str(e)}
-        finally:
-            tmp_drc_path.unlink(missing_ok=True)
+        report["gates"]["gate_6_kicad_drc"] = {
+            "status": "PASS" if (g6_pass and spice_ok) else "FAIL",
+            "target_pcb": str(target_pcb),
+            "drc_errors_count": len(drc_errors),
+            "unconnected_count": len(unconnected),
+            "spice_simulation_passed": spice_ok,
+            "drc_errors": drc_errors,
+            "unconnected_items": unconnected,
+        }
+        g6_pass = g6_pass and spice_ok
     else:
         g6_pass = False
         report["gates"]["gate_6_kicad_drc"] = {"status": "UNDETERMINED", "passed": False, "reason": "kicad-cli not found"}

@@ -77,15 +77,14 @@ def calculate_passives(
     fsw: float = 400_000.0,
 ) -> dict[str, str]:
     """Calculate deterministic passive component values scaled to operating specs (D4)."""
-    STANDARD_INDUCTORS = [1.0, 1.5, 2.2, 3.3, 4.7, 6.8, 10.0, 15.0, 22.0, 33.0, 47.0]
+    STANDARD_INDUCTORS = [1.0, 1.5, 2.2, 3.3, 4.7, 6.8, 10.0, 15.0, 22.0, 33.0, 47.0, 68.0, 100.0, 150.0, 220.0, 330.0]
 
     top = topology.lower()
-    iout_eff = max(0.1, iout)
+    iout_eff = max(0.1, iout if iout > 0 else 1.0)
     fsw_eff = max(100e3, fsw)
 
     if top in ("buck", "buck_boost"):
-        vin_eff = max(vout + 1.7, 12.0)
-        iout_eff = 1.0
+        vin_eff = max(vout + 0.5, vin if vin > 0 else 12.0)
         delta_il = 0.30 * iout_eff
         l_calc_uh = (vout * (vin_eff - vout) / (vin_eff * delta_il * fsw_eff)) * 1e6
         candidates = []
@@ -101,8 +100,7 @@ def calculate_passives(
             l_val = min(STANDARD_INDUCTORS, key=lambda x: abs(x - l_calc_uh))
         l_str = f"{l_val:g}uH"
     elif top == "boost":
-        vin_eff = max(1.0, min(vin, vout - 0.5))
-        iout_eff = 1.0
+        vin_eff = max(1.0, min(vin if vin > 0 else 5.0, vout - 0.5))
         delta_il = 0.30 * iout_eff * (vout / vin_eff)
         l_calc_uh = (vin_eff * (vout - vin_eff) / (vout * delta_il * fsw_eff)) * 1e6
         candidates = []
@@ -149,7 +147,7 @@ def normalize_ic_package(pkg: str) -> str:
     if "ESP32-WROOM" in p or "ESP32" in p:
         return "RF_Module:ESP32-WROOM-32"
     if "QFN-56" in p or "QFN56" in p:
-        return "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP5.6x5.6mm"
+        return "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm"
     if "LGA-8" in p or "LGA8" in p or "BME280" in p:
         return "Package_LGA:Bosch_LGA-8_2.5x2.5mm_P0.65mm_ClockwisePinNumbering"
     if "QFN-16" in p or "QFN16" in p:
@@ -545,7 +543,19 @@ def synthesize_circuit(
             description="Feedback Lower Resistor",
         ))
 
-    # Collect unique nets
+    # Count pin connections per net and prune single-pin floating nets
+    pin_counts: dict[str, int] = {}
+    for comp in components:
+        for pin in comp.pins:
+            if pin.net_name:
+                pin_counts[pin.net_name] = pin_counts.get(pin.net_name, 0) + 1
+
+    for comp in components:
+        for pin in comp.pins:
+            if pin.net_name and pin_counts.get(pin.net_name, 0) < 2:
+                pin.net_name = ""
+
+    # Collect unique nets with >= 2 connected pins
     net_names: set[str] = set()
     for comp in components:
         for pin in comp.pins:

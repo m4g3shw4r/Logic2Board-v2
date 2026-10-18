@@ -117,7 +117,7 @@ def _get_standard_ipc7351_pads(package_name: str) -> list[tuple[str, float, floa
             pads.append((str(i), 3.5, round(2.6 - (i - 29) * 0.4, 3), 0.8, 0.25))
         for i in range(43, 57):
             pads.append((str(i), round(2.6 - (i - 43) * 0.4, 3), -3.5, 0.25, 0.8))
-        pads.append(("57", 0.0, 0.0, 5.6, 5.6))
+        pads.append(("57", 0.0, 0.0, 3.2, 3.2))
         return pads
     elif "LGA-8" in pkg or "LGA8" in pkg or "BME280" in pkg:
         pads = []

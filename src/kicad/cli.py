@@ -10,7 +10,9 @@ Provides:
 
 from __future__ import annotations
 
+import copy
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -20,6 +22,9 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+_DRC_RESULT_CACHE: dict[tuple[str, bool, tuple[str, ...]], DrcResult] = {}
+_ERC_RESULT_CACHE: dict[tuple[str, bool, tuple[str, ...]], ErcResult] = {}
 
 DEFAULT_KICAD_CLI = "/usr/bin/kicad-cli"
 DEFAULT_SYMBOL_DIR = "/usr/share/kicad/symbols"
@@ -155,6 +160,12 @@ def run_pcb_drc(
     if not src_path.exists():
         raise FileNotFoundError(f"Source PCB file not found: {src_path}")
 
+    # Content-hash memoization
+    content_hash = hashlib.sha256(src_path.read_bytes()).hexdigest()
+    cache_key = (content_hash, severity_all, tuple(sorted(ignore_types or [])))
+    if cache_key in _DRC_RESULT_CACHE:
+        return copy.deepcopy(_DRC_RESULT_CACHE[cache_key])
+
     # Isolated staging directory
     with tempfile.TemporaryDirectory(prefix="l2b_pcb_drc_") as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
@@ -214,7 +225,7 @@ def run_pcb_drc(
 
         # Non-zero exit code when report wasn't generated indicates operational failure
         if proc.returncode != 0 and raw_report is None:
-            return DrcResult(
+            res_fail = DrcResult(
                 outcome="fail",
                 exit_code=proc.returncode,
                 command=cmd,
@@ -222,8 +233,10 @@ def run_pcb_drc(
                 filtered_noise=filtered_noise,
                 logged_warnings=logged_warnings,
             )
+            _DRC_RESULT_CACHE[cache_key] = copy.deepcopy(res_fail)
+            return res_fail
 
-        return DrcResult(
+        res_ok = DrcResult(
             outcome="pass" if len(violations) == 0 else "violations_found",
             exit_code=proc.returncode,
             command=cmd,
@@ -237,6 +250,8 @@ def run_pcb_drc(
             logged_warnings=logged_warnings,
             raw_report=raw_report,
         )
+        _DRC_RESULT_CACHE[cache_key] = copy.deepcopy(res_ok)
+        return res_ok
 
 
 def run_schematic_erc(
@@ -270,6 +285,12 @@ def run_schematic_erc(
     src_path = Path(source_sch).resolve()
     if not src_path.exists():
         raise FileNotFoundError(f"Source schematic file not found: {src_path}")
+
+    # Content-hash memoization
+    content_hash = hashlib.sha256(src_path.read_bytes()).hexdigest()
+    cache_key = (content_hash, severity_all, tuple(sorted(ignore_types or [])))
+    if cache_key in _ERC_RESULT_CACHE:
+        return copy.deepcopy(_ERC_RESULT_CACHE[cache_key])
 
     # Isolated staging directory
     with tempfile.TemporaryDirectory(prefix="l2b_sch_erc_") as tmp_dir_str:
@@ -331,7 +352,7 @@ def run_schematic_erc(
 
         # Non-zero exit code when report wasn't generated indicates operational failure
         if proc.returncode != 0 and raw_report is None:
-            return ErcResult(
+            res_fail = ErcResult(
                 outcome="fail",
                 exit_code=proc.returncode,
                 command=cmd,
@@ -339,8 +360,10 @@ def run_schematic_erc(
                 filtered_noise=filtered_noise,
                 logged_warnings=logged_warnings,
             )
+            _ERC_RESULT_CACHE[cache_key] = copy.deepcopy(res_fail)
+            return res_fail
 
-        return ErcResult(
+        res_ok = ErcResult(
             outcome="pass" if len(violations) == 0 else "violations_found",
             exit_code=proc.returncode,
             command=cmd,
@@ -353,6 +376,8 @@ def run_schematic_erc(
             logged_warnings=logged_warnings,
             raw_report=raw_report,
         )
+        _ERC_RESULT_CACHE[cache_key] = copy.deepcopy(res_ok)
+        return res_ok
 
 
 def export_schematic_netlist(

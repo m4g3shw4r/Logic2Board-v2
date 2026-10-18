@@ -1183,6 +1183,14 @@ class Board(BaseModel):
         default=None,
         description="Target output voltage in Volts",
     )
+    target_vin_v: float | None = Field(
+        default=None,
+        description="Target input voltage in Volts",
+    )
+    target_iout_a: float | None = Field(
+        default=None,
+        description="Target output current in Amperes",
+    )
     outline_complete: bool = Field(
         default=True,
         alias="outlineComplete",
@@ -1633,21 +1641,25 @@ class Circuit(BaseModel):
 
             # Net parity between pin and pad
             sym_pin_nets = {
-                p.number.value: p.net.value
+                p.number.value: (p.net.value or "")
                 for sym in sym_list
                 for p in sym.pins
-                if p.number and p.net and p.number.value is not None and p.net.value is not None
+                if p.number and p.number.value is not None
             }
             fp_pad_nets = {
-                p.number.value: p.net.value
+                p.number.value: (p.net.value or "")
                 for p in fp.pads
-                if p.number and p.net and p.number.value is not None and p.net.value is not None
+                if p.number and p.number.value is not None
             }
             for p_num in set(sym_pin_nets.keys()) & set(fp_pad_nets.keys()):
-                if sym_pin_nets[p_num] != fp_pad_nets[p_num]:
+                s_net = sym_pin_nets[p_num]
+                f_net = fp_pad_nets[p_num]
+                if not s_net and not f_net:
+                    continue
+                if s_net != f_net:
                     raise ValueError(
                         f"Pin-to-pad net mismatch for component '{ref}' pin/pad '{p_num}': "
-                        f"symbol net '{sym_pin_nets[p_num]}' vs pad net '{fp_pad_nets[p_num]}'"
+                        f"symbol net '{s_net}' vs pad net '{f_net}'"
                     )
 
 

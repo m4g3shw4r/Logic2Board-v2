@@ -335,9 +335,24 @@ def resolve_schematic_nets(
         root_pt = uf.find(pt)
         component_nets[root_pt] = name
 
+    # Collect no_connect points so unconnected pins are not assigned fake nets
+    nc_points = set()
+    for nc in children(root, "no_connect"):
+        at_c = child(nc, "at")
+        if at_c:
+            at_atoms = atoms(at_c)
+            if len(at_atoms) >= 2:
+                nx = numeric(at_atoms[0])
+                ny = numeric(at_atoms[1])
+                if nx is not None and ny is not None:
+                    nc_points.add(pm.get_canonical(nx, ny))
+    nc_roots = {uf.find(p) for p in nc_points}
+
     # If unlabeled nets have pins, assign deterministic Net-(Ref-PadNum) names
     for (ref, p_num), pt in sorted(pin_to_point.items()):
         root_pt = uf.find(pt)
+        if pt in nc_points or root_pt in nc_roots:
+            continue
         if root_pt not in component_nets:
             component_nets[root_pt] = f"Net-({ref}-Pad{p_num})"
 
@@ -346,12 +361,19 @@ def resolve_schematic_nets(
     for (ref, p_num), pt in pin_to_point.items():
         root_pt = uf.find(pt)
         resolved_name = component_nets.get(root_pt)
-        if resolved_name:
-            pin_obj = pin_obj_lookup.get((ref, p_num))
-            if pin_obj:
-                prov = pin_obj.provenance or [
-                    Provenance(source_id=source_id, start=0, end=0)
-                ]
+        is_nc = (pt in nc_points or root_pt in nc_roots)
+        pin_obj = pin_obj_lookup.get((ref, p_num))
+        if pin_obj:
+            prov = pin_obj.provenance or [
+                Provenance(source_id=source_id, start=0, end=0)
+            ]
+            if is_nc:
+                pin_obj.net = Observation(
+                    value="",
+                    provenance=prov,
+                    state=MaturityState.VERIFIED,
+                )
+            elif resolved_name:
                 pin_obj.net = Observation(
                     value=resolved_name,
                     provenance=prov,

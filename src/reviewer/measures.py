@@ -546,17 +546,17 @@ def measure_emitted_power_stage(board: Board) -> dict[str, Any]:
     res["emitted_vout_error_pct"] = round(vout_err * 100.0, 3)
 
     l_val = _parse_inductance_h(l1.value if l1 else None) or 10e-6
-    iout_nom = 1.0
+    iout_nom = float(getattr(board, "target_iout_a", None) or 1.0)
 
     if top == "boost":
-        vin_nom = 5.0
+        vin_nom = float(getattr(board, "target_vin_v", None) or 5.0)
         d = min(0.95, max(0.05, 1.0 - (vin_nom / max(vin_nom + 0.1, vout_calc))))
         delta_i_l = (vin_nom * (vout_calc - vin_nom)) / (vout_calc * fsw * l_val)
         i_in_nom = iout_nom * (vout_calc / vin_nom)
         ripple_ratio = delta_i_l / i_in_nom
         res["emitted_ripple_current_ratio"] = round(ripple_ratio, 4)
     else:
-        vin_nom = max(vout_calc + 1.7, 12.0)
+        vin_nom = float(getattr(board, "target_vin_v", None) or max(vout_calc + 1.7, 12.0))
         d = min(0.95, max(0.05, vout_calc / vin_nom))
         delta_i_l = (vout_calc * (vin_nom - vout_calc)) / (vin_nom * fsw * l_val)
         ripple_ratio = delta_i_l / iout_nom

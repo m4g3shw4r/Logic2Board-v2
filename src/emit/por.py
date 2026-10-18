@@ -178,14 +178,14 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
     if por.mcu:
         mcu = por.mcu
         profile = resolve_component_profile(mcu.mpn, "mcu")
-        mcu_pkg_name = profile.package if mcu.package in ("SOIC-8", "", "LQFP-48") and profile.package else mcu.package
+        mcu_pkg_name = profile.package if mcu.package in ("", "LQFP-48") and profile.package else mcu.package
         mcu_pkg = normalize_ic_package(mcu_pkg_name)
         mpn_up = mcu.mpn.upper()
 
         bypass_caps: list[ComponentInstance] = []
         ctrl_resistors: list[ComponentInstance] = []
 
-        if mpn_up.startswith("STM32"):
+        if mpn_up.startswith("STM32") and mcu_pkg_name not in ("SOIC-8", "SO8"):
             mcu_pins = [
                 PinConnection(pin_number="1", pin_name="VBAT", net_name="VOUT"),
                 PinConnection(pin_number="2", pin_name="PC13", net_name="MCU_PC13"),
@@ -193,7 +193,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 PinConnection(pin_number="4", pin_name="PC15", net_name="MCU_PC15"),
                 PinConnection(pin_number="5", pin_name="OSC_IN", net_name="MCU_OSC_IN"),
                 PinConnection(pin_number="6", pin_name="OSC_OUT", net_name="MCU_OSC_OUT"),
-                PinConnection(pin_number="7", pin_name="NRST", net_name="MCU_NRST"),
+                PinConnection(pin_number="7", pin_name="NRST", net_name="VOUT"),
                 PinConnection(pin_number="8", pin_name="VSSA", net_name="GND"),
                 PinConnection(pin_number="9", pin_name="VDDA", net_name="VOUT"),
                 PinConnection(pin_number="10", pin_name="PA0", net_name="MCU_IO0"),
@@ -230,13 +230,12 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 PinConnection(pin_number="41", pin_name="PB5", net_name="MCU_PB5"),
                 PinConnection(pin_number="42", pin_name="PB6", net_name="I2C_SCL"),
                 PinConnection(pin_number="43", pin_name="PB7", net_name="I2C_SDA"),
-                PinConnection(pin_number="44", pin_name="BOOT0", net_name="MCU_BOOT0"),
+                PinConnection(pin_number="44", pin_name="BOOT0", net_name="GND"),
                 PinConnection(pin_number="45", pin_name="PB8", net_name="MCU_PB8"),
                 PinConnection(pin_number="46", pin_name="PB9", net_name="MCU_PB9"),
                 PinConnection(pin_number="47", pin_name="VSS_3", net_name="GND"),
                 PinConnection(pin_number="48", pin_name="VDD_3", net_name="VOUT"),
             ]
-            # Decoupling caps on every VDD/VSS pair (<= 3.5mm proximity)
             bypass_caps = [
                 ComponentInstance(
                     ref="C_MCU",
@@ -246,8 +245,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling VSSA/VDDA",
-                    placement_x=10.0,
-                    placement_y=31.6,
+                    placement_x=15.0,
+                    placement_y=21.0,
                     schematic_x=25.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -260,8 +259,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling VSS_1/VDD_1",
-                    placement_x=10.0,
-                    placement_y=38.4,
+                    placement_x=15.0,
+                    placement_y=35.0,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -274,8 +273,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling VSS_2/VDD_2",
-                    placement_x=6.6,
-                    placement_y=35.0,
+                    placement_x=8.0,
+                    placement_y=28.0,
                     schematic_x=55.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -288,53 +287,25 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling VSS_3/VDD_3",
-                    placement_x=13.4,
-                    placement_y=35.0,
+                    placement_x=22.0,
+                    placement_y=28.0,
                     schematic_x=70.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 ),
             ]
-            ctrl_resistors = [
-                ComponentInstance(
-                    ref="R_BOOT0",
-                    value="10k",
-                    footprint="Resistor_SMD:R_0603_1608Metric",
-                    symbol_lib="Device:R",
-                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_BOOT0"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
-                    package="0603",
-                    description="BOOT0 Pull-Down Resistor (10k to GND)",
-                    placement_x=14.0,
-                    placement_y=39.5,
-                    schematic_x=135.0,
-                    schematic_y=135.0,
-                ),
-                ComponentInstance(
-                    ref="R_NRST",
-                    value="10k",
-                    footprint="Resistor_SMD:R_0603_1608Metric",
-                    symbol_lib="Device:R",
-                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_NRST")],
-                    package="0603",
-                    description="NRST Pull-Up Resistor (10k to 3.3V)",
-                    placement_x=6.0,
-                    placement_y=30.5,
-                    schematic_x=135.0,
-                    schematic_y=165.0,
-                ),
-            ]
+            ctrl_resistors = []
         elif mpn_up.startswith("ESP32"):
             pin_dict = {}
             for name, num in profile.pin_map.items():
                 if num not in pin_dict:
                     net = (
-                        "VOUT" if name in ("3V3", "VDD") else
-                        "GND" if "GND" in name else
+                        "VOUT" if name in ("3V3", "VDD", "EN", "IO0") else
+                        "GND" if ("GND" in name or name in ("IO2", "IO12", "IO15")) else
                         "I2C_SDA" if name in ("IO21", "SDA") else
                         "I2C_SCL" if name in ("IO22", "SCL") else
                         "MCU_TX" if name in ("TXD0", "TX") else
                         "MCU_RX" if name in ("RXD0", "RX") else
-                        "MCU_EN" if name == "EN" else
                         f"MCU_{name}"
                     )
                     pin_dict[num] = PinConnection(pin_number=num, pin_name=name, net_name=net)
@@ -348,41 +319,25 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling",
-                    placement_x=10.0,
-                    placement_y=31.6,
+                    placement_x=6.0,
+                    placement_y=8.0,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 )
             ]
-            ctrl_resistors = [
-                ComponentInstance(
-                    ref="R_EN",
-                    value="10k",
-                    footprint="Resistor_SMD:R_0603_1608Metric",
-                    symbol_lib="Device:R",
-                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_EN")],
-                    package="0603",
-                    description="EN Pull-Up Resistor (10k to 3.3V)",
-                    placement_x=6.0,
-                    placement_y=30.5,
-                    schematic_x=135.0,
-                    schematic_y=150.0,
-                )
-            ]
+            ctrl_resistors = []
         elif mpn_up.startswith("RP2040"):
             pin_dict = {}
             for name, num in profile.pin_map.items():
                 if num not in pin_dict:
                     net = (
-                        "VOUT" if "IOVDD" in name or "USB_VDD" in name or name in ("ADC_AVDD", "VREG_VIN", "VDD") else
-                        "DVDD" if "DVDD" in name or name == "VREG_VOUT" else
-                        "GND" if "GND" in name else
+                        "VOUT" if ("IOVDD" in name or "USB_VDD" in name or "DVDD" in name or "VREG" in name or name in ("ADC_AVDD", "RUN", "NRST", "VDD")) else
+                        "GND" if ("GND" in name or name == "TESTEN") else
                         "I2C_SDA" if name in ("GPIO4", "SDA") else
                         "I2C_SCL" if name in ("GPIO5", "SCL") else
                         "MCU_TX" if name in ("GPIO0", "TX") else
                         "MCU_RX" if name in ("GPIO1", "RX") else
-                        "MCU_RUN" if name in ("RUN", "NRST") else
                         f"MCU_{name}"
                     )
                     pin_dict[num] = PinConnection(pin_number=num, pin_name=name, net_name=net)
@@ -396,28 +351,14 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling",
-                    placement_x=10.0,
-                    placement_y=31.6,
+                    placement_x=15.0,
+                    placement_y=21.0,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 )
             ]
-            ctrl_resistors = [
-                ComponentInstance(
-                    ref="R_RUN",
-                    value="10k",
-                    footprint="Resistor_SMD:R_0603_1608Metric",
-                    symbol_lib="Device:R",
-                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_RUN")],
-                    package="0603",
-                    description="RUN Pull-Up Resistor (10k to 3.3V)",
-                    placement_x=6.0,
-                    placement_y=30.5,
-                    schematic_x=135.0,
-                    schematic_y=150.0,
-                )
-            ]
+            ctrl_resistors = []
         else:
             mcu_pins = [
                 PinConnection(pin_number="1", pin_name="VDD", net_name="VOUT"),
@@ -441,15 +382,17 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     ],
                     package="0603",
                     description="MCU Local Decoupling Capacitor",
-                    placement_x=10.0,
-                    placement_y=31.6,
+                    placement_x=15.0,
+                    placement_y=24.6,
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 )
             ]
+            ctrl_resistors = []
 
-        # MCU placed at (10.0, 35.0) in bottom-left clear quadrant
+        mcu_px = 15.0
+        mcu_py = 23.0 if mpn_up.startswith("ESP32") else 28.0
         u_mcu = ComponentInstance(
             ref=mcu.ref,
             value=mcu.mpn,
@@ -459,8 +402,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
             package=mcu_pkg_name,
             mpn=mcu.mpn,
             description=f"Microcontroller {mcu.mpn}",
-            placement_x=10.0,
-            placement_y=35.0,
+            placement_x=mcu_px,
+            placement_y=mcu_py,
             schematic_x=100.0,
             schematic_y=150.0,
             ref_offset_y=0.0,
@@ -600,15 +543,52 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         )
         circuit.components.append(c_periph)
 
-    # 5. Collect all nets into circuit.nets
-    existing_nets = {n.name for n in circuit.nets}
+    # 5. Prune single-pin floating nets and collect only multi-pin nets into circuit.nets
+    pin_counts: dict[str, int] = {}
     for comp in circuit.components:
         for p in comp.pins:
-            if p.net_name and p.net_name not in existing_nets:
-                circuit.nets.append(NetInfo(name=p.net_name, kind="signal"))
-                existing_nets.add(p.net_name)
+            if p.net_name:
+                pin_counts[p.net_name] = pin_counts.get(p.net_name, 0) + 1
+
+    for comp in circuit.components:
+        for p in comp.pins:
+            if p.net_name and pin_counts.get(p.net_name, 0) < 2:
+                p.net_name = ""
+
+    active_nets = {p.net_name for comp in circuit.components for p in comp.pins if p.net_name}
+    circuit.nets = [n for n in circuit.nets if getattr(n, "name", "") in active_nets]
+    existing_nets = {getattr(n, "name", "") for n in circuit.nets}
+    for net in sorted(active_nets):
+        if net not in existing_nets:
+            kind = "power" if net.upper() in ("VIN", "VOUT", "+5V", "+3V3", "VCC") else ("ground" if net.upper() in ("GND", "0", "VSS") else "signal")
+            circuit.nets.append(NetInfo(name=net, kind=kind))
+            existing_nets.add(net)
 
     return circuit
+
+
+def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:
+    """Confirm that every named net in circuit.nets has >= 2 connected pins."""
+    counts: dict[str, int] = {}
+    for comp in circuit.components:
+        for p in comp.pins:
+            if p.net_name:
+                counts[p.net_name] = counts.get(p.net_name, 0) + 1
+
+    violations: list[str] = []
+    for net in circuit.nets:
+        name = getattr(net, "name", "") if hasattr(net, "name") else str(net)
+        cnt = counts.get(name, 0)
+        if cnt < 2:
+            violations.append(f"Net '{name}' in circuit.nets has degree {cnt} (< 2)")
+
+    for net_name, cnt in counts.items():
+        if cnt < 2:
+            msg = f"Connected net '{net_name}' has degree {cnt} (< 2)"
+            if msg not in violations:
+                violations.append(msg)
+
+    return sorted(violations)
 
 
 def build_from_por_file(por_path: Path | str, output_dir: Path | str) -> EmittedProject:

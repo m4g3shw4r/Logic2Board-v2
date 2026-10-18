@@ -268,6 +268,12 @@ def board_from_kicad(path: Path | str) -> Board:
             m = re.search(r'target_vout_v=([0-9.]+)', txt)
             if m:
                 board.target_vout_v = float(m.group(1))
+            m_vin = re.search(r'target_vin_v=([0-9.]+)', txt)
+            if m_vin:
+                board.target_vin_v = float(m_vin.group(1))
+            m_iout = re.search(r'target_iout_a=([0-9.]+)', txt)
+            if m_iout:
+                board.target_iout_a = float(m_iout.group(1))
         except Exception:
             pass
     return board
@@ -280,7 +286,18 @@ def board_to_reviewer_input(obj: Any) -> Board:
     if isinstance(obj, (str, Path)):
         return board_from_kicad(obj)
     if hasattr(obj, "board") and obj.board is not None:
-        return board_from_ir(obj.board)
+        b = board_from_ir(obj.board)
+        if hasattr(obj, "target_vout_v") and obj.target_vout_v is not None:
+            b.target_vout_v = obj.target_vout_v
+        if hasattr(obj, "target_vin_v") and obj.target_vin_v is not None:
+            b.target_vin_v = obj.target_vin_v
+        if hasattr(obj, "target_iout_a") and obj.target_iout_a is not None:
+            b.target_iout_a = obj.target_iout_a
+        elif hasattr(obj, "vout") and obj.vout is not None:
+            b.target_vout_v = obj.vout
+            b.target_vin_v = getattr(obj, "vin", 12.0)
+            b.target_iout_a = getattr(obj, "iout", 1.0)
+        return b
     if isinstance(obj, IRBoard):
         return board_from_ir(obj)
     raise TypeError(f"Cannot convert {type(obj)} to reviewer Board")
