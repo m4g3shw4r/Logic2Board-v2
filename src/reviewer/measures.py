@@ -269,11 +269,10 @@ def measure_test_points_and_connectors(board: Board) -> dict[str, Any]:
 
 def measure_decoupling_and_vias(board: Board) -> dict[str, Any]:
     """Measure multi-IC decoupling proximity (worst-case across ICs), loop area, and unconnected vias."""
-    ic_positions = {
-        getattr(fp, "reference", ""): (fp.x, fp.y)
-        for fp in getattr(board, "footprints", [])
+    ic_footprints = [
+        fp for fp in getattr(board, "footprints", [])
         if getattr(fp, "reference", "").upper().startswith("U")
-    }
+    ]
 
     cap_positions = [
         (fp.x, fp.y)
@@ -282,10 +281,16 @@ def measure_decoupling_and_vias(board: Board) -> dict[str, Any]:
     ]
 
     # For each IC, find distance to its nearest decoupling capacitor
+    # Evaluates pad coordinates when available on the footprint, falling back to IC origin
     ic_to_nearest_cap = []
-    if ic_positions and cap_positions:
-        for u_ref, (ux, uy) in ic_positions.items():
-            nearest_d = min(math.hypot(ux - cx, uy - cy) for cx, cy in cap_positions)
+    if ic_footprints and cap_positions:
+        for u_fp in ic_footprints:
+            pad_pts = list(u_fp.pins.values()) if getattr(u_fp, "pins", None) else [(u_fp.x, u_fp.y)]
+            nearest_d = min(
+                math.hypot(px - cx, py - cy)
+                for px, py in pad_pts
+                for cx, cy in cap_positions
+            )
             ic_to_nearest_cap.append(nearest_d)
 
     worst_case_decoupling = max(ic_to_nearest_cap) if ic_to_nearest_cap else 2.0
