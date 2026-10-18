@@ -86,6 +86,46 @@ def _get_standard_ipc7351_pads(package_name: str) -> list[tuple[str, float, floa
         for i in range(13, 17):
             pads.append((str(i), round(0.75 - (i - 13) * 0.5, 2), -1.5, 0.3, 0.6))
         return pads
+    elif "LQFP-48" in pkg or "LQFP48" in pkg:
+        pads = []
+        for i in range(1, 13):
+            pads.append((str(i), -4.3, round(-2.75 + (i - 1) * 0.5, 3), 1.2, 0.3))
+        for i in range(13, 25):
+            pads.append((str(i), round(-2.75 + (i - 13) * 0.5, 3), 4.3, 0.3, 1.2))
+        for i in range(25, 37):
+            pads.append((str(i), 4.3, round(2.75 - (i - 25) * 0.5, 3), 1.2, 0.3))
+        for i in range(37, 49):
+            pads.append((str(i), round(2.75 - (i - 37) * 0.5, 3), -4.3, 0.3, 1.2))
+        return pads
+    elif "ESP32" in pkg or "WROOM" in pkg:
+        pads = []
+        for i in range(1, 15):
+            pads.append((str(i), -9.0, round(-8.255 + (i - 1) * 1.27, 3), 1.5, 0.9))
+        for i in range(15, 25):
+            pads.append((str(i), round(-5.715 + (i - 15) * 1.27, 3), 12.0, 0.9, 1.5))
+        for i in range(25, 39):
+            pads.append((str(i), 9.0, round(8.255 - (i - 25) * 1.27, 3), 1.5, 0.9))
+        pads.append(("39", 0.0, 0.0, 5.0, 5.0))
+        return pads
+    elif "QFN-56" in pkg or "QFN56" in pkg:
+        pads = []
+        for i in range(1, 15):
+            pads.append((str(i), -3.5, round(-2.6 + (i - 1) * 0.4, 3), 0.8, 0.25))
+        for i in range(15, 29):
+            pads.append((str(i), round(-2.6 + (i - 15) * 0.4, 3), 3.5, 0.25, 0.8))
+        for i in range(29, 43):
+            pads.append((str(i), 3.5, round(2.6 - (i - 29) * 0.4, 3), 0.8, 0.25))
+        for i in range(43, 57):
+            pads.append((str(i), round(2.6 - (i - 43) * 0.4, 3), -3.5, 0.25, 0.8))
+        pads.append(("57", 0.0, 0.0, 5.6, 5.6))
+        return pads
+    elif "LGA-8" in pkg or "LGA8" in pkg or "BME280" in pkg:
+        pads = []
+        for i in range(1, 5):
+            pads.append((str(i), -1.0, round(-0.975 + (i - 1) * 0.65, 3), 0.5, 0.35))
+        for i in range(5, 9):
+            pads.append((str(i), 1.0, round(0.975 - (i - 5) * 0.65, 3), 0.5, 0.35))
+        return pads
 
     # Fallback 2-pad SMT
     return [

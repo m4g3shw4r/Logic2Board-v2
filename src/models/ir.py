@@ -1401,7 +1401,7 @@ class Circuit(BaseModel):
 
     def __init__(
         self,
-        name: str = "regulator",
+        name: Any = "regulator",
         topology: str = "buck",
         components: list[Any] | None = None,
         nets: list[Any] | None = None,
@@ -1411,6 +1411,9 @@ class Circuit(BaseModel):
         proposal: Any = None,
         **kwargs,
     ):
+        if not isinstance(name, str):
+            spec_name = getattr(name, "name", "regulator")
+            name = str(spec_name) if isinstance(spec_name, str) else "regulator"
         kwargs["name"] = name
         kwargs["topology"] = topology
         kwargs["vin"] = vin

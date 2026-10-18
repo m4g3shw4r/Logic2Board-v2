@@ -192,6 +192,42 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
         pads.append(f'    (pad "3" smd rect (at 2.28 2.5) (size 1.2 2.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("3")})')
         pads.append(f'    (pad "2" smd rect (at 0.0 -2.5) (size 6.5 6.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
 
+    elif "lqfp-48" in lib or "lqfp48" in lib:
+        for idx in range(1, 13):
+            pads.append(f'    (pad "{idx}" smd rect (at -4.3 {-2.75 + (idx - 1) * 0.5:.3f}) (size 1.2 0.3) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(13, 25):
+            pads.append(f'    (pad "{idx}" smd rect (at {-2.75 + (idx - 13) * 0.5:.3f} 4.3) (size 0.3 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(25, 37):
+            pads.append(f'    (pad "{idx}" smd rect (at 4.3 {2.75 - (idx - 25) * 0.5:.3f}) (size 1.2 0.3) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(37, 49):
+            pads.append(f'    (pad "{idx}" smd rect (at {2.75 - (idx - 37) * 0.5:.3f} -4.3) (size 0.3 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+
+    elif "esp32" in lib or "wroom" in lib:
+        for idx in range(1, 15):
+            pads.append(f'    (pad "{idx}" smd rect (at -9.0 {-8.255 + (idx - 1) * 1.27:.3f}) (size 1.5 0.9) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(15, 25):
+            pads.append(f'    (pad "{idx}" smd rect (at {-5.715 + (idx - 15) * 1.27:.3f} 12.0) (size 0.9 1.5) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(25, 39):
+            pads.append(f'    (pad "{idx}" smd rect (at 9.0 {8.255 - (idx - 25) * 1.27:.3f}) (size 1.5 0.9) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        pads.append(f'    (pad "39" smd rect (at 0.0 0.0) (size 5.0 5.0) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("39")})')
+
+    elif "qfn-56" in lib or "qfn56" in lib:
+        for idx in range(1, 15):
+            pads.append(f'    (pad "{idx}" smd rect (at -3.5 {-2.6 + (idx - 1) * 0.4:.3f}) (size 0.8 0.25) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(15, 29):
+            pads.append(f'    (pad "{idx}" smd rect (at {-2.6 + (idx - 15) * 0.4:.3f} 3.5) (size 0.25 0.8) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(29, 43):
+            pads.append(f'    (pad "{idx}" smd rect (at 3.5 {2.6 - (idx - 29) * 0.4:.3f}) (size 0.8 0.25) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(43, 57):
+            pads.append(f'    (pad "{idx}" smd rect (at {2.6 - (idx - 43) * 0.4:.3f} -3.5) (size 0.25 0.8) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        pads.append(f'    (pad "57" smd rect (at 0.0 0.0) (size 5.6 5.6) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("57")})')
+
+    elif "lga-8" in lib or "lga8" in lib or "bme280" in lib:
+        for idx in range(1, 5):
+            pads.append(f'    (pad "{idx}" smd rect (at -1.0 {-0.975 + (idx - 1) * 0.65:.3f}) (size 0.5 0.35) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+        for idx in range(5, 9):
+            pads.append(f'    (pad "{idx}" smd rect (at 1.0 {0.975 - (idx - 5) * 0.65:.3f}) (size 0.5 0.35) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause(str(idx))})')
+
     else:
         for p in comp.pins:
             num = p.pin_number
@@ -224,6 +260,14 @@ def _get_footprint_extents(comp: ComponentInstance) -> tuple[float, float]:
         return (4.0, 7.0)
     if "qfn-16" in lib:
         return (4.0, 4.0)
+    if "lqfp-48" in lib or "lqfp48" in lib:
+        return (4.4, 4.4)
+    if "esp32" in lib or "wroom" in lib:
+        return (4.4, 4.4)
+    if "qfn-56" in lib or "qfn56" in lib:
+        return (4.4, 4.4)
+    if "lga-8" in lib or "lga8" in lib or "bme280" in lib:
+        return (3.0, 3.0)
     if "to-252" in lib:
         return (8.0, 11.0)
     return (3.5, 3.5)

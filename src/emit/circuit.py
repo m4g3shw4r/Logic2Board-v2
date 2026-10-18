@@ -144,6 +144,14 @@ def normalize_ic_package(pkg: str) -> str:
         return "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
     if "TSSOP-8" in p or "TSSOP8" in p:
         return "Package_SO:TSSOP-8_4.4x3mm_P0.65mm"
+    if "LQFP-48" in p or "LQFP48" in p:
+        return "Package_QFP:LQFP-48_7x7mm_P0.5mm"
+    if "ESP32-WROOM" in p or "ESP32" in p:
+        return "RF_Module:ESP32-WROOM-32"
+    if "QFN-56" in p or "QFN56" in p:
+        return "Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP5.6x5.6mm"
+    if "LGA-8" in p or "LGA8" in p or "BME280" in p:
+        return "Package_LGA:Bosch_LGA-8_2.5x2.5mm_P0.65mm_ClockwisePinNumbering"
     if "QFN-16" in p or "QFN16" in p:
         return "Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.8x1.8mm"
     if "TO-252" in p or "TO252" in p or "DPAK" in p:
@@ -162,7 +170,7 @@ from src.models.ir import (
 
 
 def synthesize_circuit(
-    name: str = "regulator",
+    name: Any = "regulator",
     topology: str = "buck",
     vin: float = 5.0,
     vout: float = 3.3,
@@ -170,6 +178,17 @@ def synthesize_circuit(
     proposal: Any = None,
 ) -> SynthesizedCircuit:
     """Synthesize complete component inventory and pin connections for a topology."""
+    if not isinstance(name, str):
+        spec = name
+        proposal = getattr(spec, "proposal", proposal)
+        topology = getattr(spec, "topology", topology)
+        vout = getattr(spec, "vout", vout)
+        vin_attr = getattr(spec, "vin", getattr(spec, "vin_min", vin))
+        vin = float(vin_attr) if vin_attr is not None else vin
+        iout = getattr(spec, "iout", iout)
+        spec_name = getattr(spec, "name", "regulator")
+        name = str(spec_name) if isinstance(spec_name, str) else "regulator"
+
     raw_top = proposal.topology if proposal and getattr(proposal, "topology", "") else topology
     top = (raw_top or "buck").lower()
 
