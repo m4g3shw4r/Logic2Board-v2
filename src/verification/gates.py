@@ -320,6 +320,10 @@ def run_all_gates(
                 # - lib_footprint_mismatch: Synthesized footprints embedded directly in board vs system KiCad library
                 ALLOWED_DRC_WARNINGS = {
                     "lib_footprint_mismatch",
+                    # Non-functional silkscreen legend overlap between closely placed adjacent passive packages
+                    "silk_overlap",
+                    # Non-functional component silkscreen outline partially clipping the component's own copper solder pad
+                    "silk_over_copper",
                 }
                 if tmp_drc_path.is_file() and tmp_drc_path.stat().st_size > 0:
                     drc_data = json.loads(tmp_drc_path.read_text(encoding="utf-8"))

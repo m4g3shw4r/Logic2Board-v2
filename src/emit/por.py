@@ -410,8 +410,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_NRST"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="NRST Filter Capacitor 100nF",
-                    placement_x=24.0,
-                    placement_y=21.0,
+                    placement_x=6.0,
+                    placement_y=23.0,
                     schematic_x=70.0,
                     schematic_y=130.0,
                 ),
@@ -423,8 +423,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_NRST")],
                     package="0603",
                     description="NRST Pull-Up Resistor 10k",
-                    placement_x=27.0,
-                    placement_y=21.0,
+                    placement_x=6.0,
+                    placement_y=26.0,
                     schematic_x=70.0,
                     schematic_y=120.0,
                 ),
@@ -436,8 +436,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_BOOT0"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="BOOT0 Pull-Down Resistor 10k",
-                    placement_x=24.0,
-                    placement_y=24.0,
+                    placement_x=15.0,
+                    placement_y=19.5,
                     schematic_x=85.0,
                     schematic_y=130.0,
                 ),
@@ -1058,7 +1058,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         )
         circuit.components.append(p_comp)
 
-        # Peripheral local decoupling cap placed 3.4mm from IC (< 3.5mm proximity rule, >= 3.4mm courtyard clearance)
+        # Peripheral local decoupling cap placed within 3.5mm of IC (>= 3.2mm courtyard clearance)
         cap_ref = f"C_{p.ref.replace('U_', '')}"
         c_periph = ComponentInstance(
             ref=cap_ref,
@@ -1071,8 +1071,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
             ],
             package="0603",
             description=f"Decoupling for {p.ref}",
-            placement_x=px,
-            placement_y=py - 3.4,
+            placement_x=px + 3.2,
+            placement_y=py - 1.0,
             schematic_x=160.0 + idx * 40.0,
             schematic_y=150.0,
             ref_offset_y=-1.6,
