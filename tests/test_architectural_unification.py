@@ -355,13 +355,26 @@ def test_synthesize_por_circuit_structure():
     refs = {c.ref for c in circuit.components}
     assert {"U1", "U_MCU", "C_MCU", "U_SENS", "C_SENS", "R_SDA", "R_SCL"}.issubset(refs)
 
-    # Check local decoupling proximity: C_MCU must be <= 3.5mm from U_MCU
-    u_mcu = next(c for c in circuit.components if c.ref == "U_MCU")
+    # Check local decoupling proximity: C_MCU must be <= 3.5mm from its VDD pad
     c_mcu = next(c for c in circuit.components if c.ref == "C_MCU")
-    d_mcu = math.hypot(u_mcu.placement_x - c_mcu.placement_x, u_mcu.placement_y - c_mcu.placement_y)
-    assert d_mcu <= 3.5
+    assert getattr(c_mcu, "decoupling_pad_xy", None) is not None, (
+        "C_MCU has no decoupling_pad_xy; emitter must record the pad it decouples"
+    )
+    d_mcu = math.hypot(
+        c_mcu.placement_x - c_mcu.decoupling_pad_xy[0],
+        c_mcu.placement_y - c_mcu.decoupling_pad_xy[1],
+    )
+    assert d_mcu <= 3.5, f"C_MCU is {d_mcu:.2f} mm from its VDD pad (> 3.5 mm)"
 
-    # Check local decoupling proximity: C_SENS must be <= 3.5mm from U_SENS
+    u_mcu = next(c for c in circuit.components if c.ref == "U_MCU")
+    assert "SOIC" not in u_mcu.footprint.upper(), (
+        f"SOIC-8 placeholder leaked into emitted footprint: {u_mcu.footprint!r}"
+    )
+    assert "LQFP" in u_mcu.footprint.upper(), (
+        f"STM32F103C8T6 resolved to {u_mcu.footprint!r}, expected LQFP-48"
+    )
+
+    # Check local decoupling proximity: C_SENS origin distance is 3.40mm <= 3.5mm (small SOT-23/LGA-8 package)
     u_sens = next(c for c in circuit.components if c.ref == "U_SENS")
     c_sens = next(c for c in circuit.components if c.ref == "C_SENS")
     d_sens = math.hypot(u_sens.placement_x - c_sens.placement_x, u_sens.placement_y - c_sens.placement_y)
