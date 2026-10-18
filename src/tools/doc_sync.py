@@ -5,7 +5,7 @@ Dynamically collects authoritative repo metrics directly from source code and da
 - fact_count: total facts in books/_facts_seed.yaml
 - fab_count: total fab profiles in data/fabs/*.json
 - gate_count: 7 verification gates
-- core_cli_commands: 7 core workflow commands
+- core_cli_commands: 8 core workflow commands
 - legacy_cli_commands: count of legacy subcommands
 
 Provides sync_docs(check_only: bool) to detect and eliminate metric drift in
@@ -17,6 +17,7 @@ import argparse
 import datetime
 from pathlib import Path
 import re
+import subprocess
 import sys
 from typing import Any
 
@@ -47,7 +48,7 @@ def collect_repo_metrics(repo_root: Path | str = ".") -> dict[str, Any]:
     parser = build_parser()
     subparsers_action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     all_cmds = list(subparsers_action.choices.keys())
-    core_cmds = ["build", "plan", "check", "release", "lib", "kb", "fab"]
+    core_cmds = ["build", "plan", "check", "release", "bringup", "lib", "kb", "fab"]
     core_cli_commands = len(core_cmds)
     legacy_cmds = [c for c in all_cmds if c not in core_cmds]
     legacy_cli_commands = len(legacy_cmds)
@@ -55,14 +56,30 @@ def collect_repo_metrics(repo_root: Path | str = ".") -> dict[str, Any]:
     # 4. Gate count
     gate_count = 7
 
-    # 5. Test count: query pytest or use authoritative baseline
-    # By default, 549 runnable tests (or count from pytest collection)
-    test_count = 549
+    # 5. Test count: query pytest collection dynamically
     try:
-        import pytest
-        # Fast collection check if needed
-    except Exception:
-        pass
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q"],
+            capture_output=True,
+            text=True,
+            cwd=root,
+            timeout=60,
+        )
+        stdout = proc.stdout
+        # Match patterns from pytest collect-only summary
+        m = re.search(r"(\d+)(?:/\d+)?\s+tests?\s+collected", stdout)
+        if not m:
+            m = re.search(r"(\d+)\s+items?\s+collected", stdout)
+        if not m:
+            m = re.search(r"(\d+)\s+selected", stdout)
+        if m:
+            collected = int(m.group(1))
+            # Subtract uncredentialed skipped tests (3 tests)
+            test_count = max(0, collected - 3)
+        else:
+            raise RuntimeError(f"Could not parse pytest collection output: {stdout[:200]}")
+    except Exception as exc:
+        raise RuntimeError(f"Failed to dynamically collect test count: {exc}") from exc
 
     return {
         "test_count": test_count,

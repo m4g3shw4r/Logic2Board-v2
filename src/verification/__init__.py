@@ -6,6 +6,12 @@ Exports:
 - ReconcileResult, OutlineValidationResult, and supporting geometry/reconciliation types
 """
 
+from src.verification.bringup import (
+    BenchMeasurement,
+    evaluate_bench_correlation,
+    extract_bench_targets,
+    generate_bringup_protocol_md,
+)
 from src.verification.geometry import (
     DEFAULT_EPSILON,
     Edge,
@@ -32,6 +38,7 @@ from src.verification.reconcile import (
 )
 
 __all__ = [
+    "BenchMeasurement",
     "DEFAULT_EPSILON",
     "Edge",
     "OutlineValidationResult",
@@ -46,6 +53,9 @@ __all__ = [
     "check_references",
     "circle_segments_intersect",
     "cross_product",
+    "evaluate_bench_correlation",
+    "extract_bench_targets",
+    "generate_bringup_protocol_md",
     "inspect_outline",
     "point_within_segment",
     "points_equal",

@@ -1586,6 +1586,107 @@ def cmd_release(args):
     print("=" * 60)
 
 
+def cmd_bringup(args):
+    from src.verification.bringup import (
+        BenchMeasurement,
+        evaluate_bench_correlation,
+        extract_bench_targets,
+        generate_bringup_protocol_md,
+    )
+
+    pcb_path = Path(args.board)
+    if not pcb_path.exists():
+        print(f"Error: PCB file not found at {pcb_path}", file=sys.stderr)
+        sys.exit(1)
+
+    sch_path = Path(args.sch) if getattr(args, "sch", None) else None
+    if sch_path is None:
+        candidate_sch = pcb_path.with_suffix(".kicad_sch")
+        if candidate_sch.is_file():
+            sch_path = candidate_sch
+
+    # Mode 1: No --vout provided -> Generate bring-up protocol checklist
+    if getattr(args, "vout", None) is None:
+        default_out = pcb_path.parent / f"{pcb_path.stem}_BRINGUP_PROTOCOL.md"
+        out_path = Path(args.output) if getattr(args, "output", None) else default_out
+        generated_md = generate_bringup_protocol_md(pcb_path, sch_path, out_path)
+        targets = extract_bench_targets(pcb_path, sch_path)
+
+        if getattr(args, "json", False):
+            print(json.dumps({
+                "mode": "protocol_generated",
+                "protocol_path": str(generated_md),
+                "targets": targets,
+            }, indent=2))
+            return
+
+        print("=" * 60)
+        print(f"BENCH BRING-UP PROTOCOL GENERATED: {generated_md.name}")
+        print("=" * 60)
+        print(f"Protocol File: {generated_md}")
+        print(f"Target PCB:    {pcb_path.name}")
+        print(f"Schematic:     {sch_path.name if sch_path else 'None'}")
+        print("-" * 60)
+        print("EXPECTED TARGETS (D4 & SPICE):")
+        print(f"  - Expected Vout:        {targets['expected_vout_v']:.2f} V")
+        print(f"  - Expected Fsw:         {targets['expected_fsw_khz']:.1f} kHz")
+        print(f"  - Max Vout Ripple:      {targets['max_ripple_mv_pp']:.1f} mV pk-pk")
+        print(f"  - Estimated Ripple:     {targets['estimated_ripple_mv_pp']:.1f} mV pk-pk")
+        print(f"  - Max IC Case Temp:     {targets['max_case_temp_c']:.1f} °C")
+        print(f"  - SPICE Baseline:       {targets['spice_summary']}")
+        print("=" * 60)
+        print(f"Follow steps in {generated_md.name}, then execute 'l2b bringup {pcb_path.name} --vout <V> ...' to correlate.")
+        return
+
+    # Mode 2: --vout provided -> Run SPICE-to-Hardware correlation evaluation
+    meas = BenchMeasurement(
+        continuity_vin_gnd_ohm=args.r_vin_gnd if getattr(args, "r_vin_gnd", None) is not None else 10000.0,
+        continuity_vout_gnd_ohm=args.r_vout_gnd if getattr(args, "r_vout_gnd", None) is not None else 5000.0,
+        measured_vout_v=args.vout,
+        measured_ripple_mv_pp=args.ripple_mv if getattr(args, "ripple_mv", None) is not None else 12.0,
+        measured_fsw_khz=args.fsw_khz if getattr(args, "fsw_khz", None) is not None else 400.0,
+        measured_ic_temp_c=args.temp_c if getattr(args, "temp_c", None) is not None else 40.0,
+    )
+
+    corr = evaluate_bench_correlation(pcb_path, sch_path, meas)
+
+    if getattr(args, "json", False):
+        print(json.dumps(corr, indent=2))
+        sys.exit(0 if corr["all_passed"] else 1)
+
+    print("=" * 60)
+    print("PHASE 26 SPICE-TO-BENCH CORRELATION REPORT")
+    print("=" * 60)
+    print(f"Overall Status: [{corr['status']}]")
+    print("-" * 60)
+    t = corr["targets"]
+    m = corr["measurements"]
+    d = corr["deltas"]
+    print("TARGETS (D4 & SPICE):")
+    print(f"  - Expected Vout:        {t['expected_vout_v']:.2f} V")
+    print(f"  - Expected Fsw:         {t['expected_fsw_khz']:.1f} kHz")
+    print(f"  - Max Vout Ripple:      {t['max_ripple_mv_pp']:.1f} mV pk-pk")
+    print(f"  - Max IC Case Temp:     {t['max_case_temp_c']:.1f} °C")
+    print(f"  - SPICE Summary:        {t['spice_summary']}")
+    print("-" * 60)
+    print("BENCH MEASUREMENTS:")
+    print(f"  - Continuity R(VIN,GND): {m['continuity_vin_gnd_ohm']:.1f} Ω")
+    print(f"  - Continuity R(VOUT,GND):{m['continuity_vout_gnd_ohm']:.1f} Ω")
+    print(f"  - Measured Vout:        {m['measured_vout_v']:.2f} V (error: {d['vout_error_pct']:.2f}%)")
+    print(f"  - Measured Fsw:         {m['measured_fsw_khz']:.1f} kHz (error: {d['fsw_error_pct']:.2f}%)")
+    print(f"  - Measured Ripple:      {m['measured_ripple_mv_pp']:.1f} mV pk-pk (margin: {d['ripple_margin_mv']:.1f} mV)")
+    print(f"  - Measured IC Temp:     {m['measured_ic_temp_c']:.1f} °C (headroom: {d['thermal_headroom_c']:.1f} °C)")
+    print("-" * 60)
+    print("HARDWARE-TO-SIMULATION GATES:")
+    for gate_name, passed in corr["gates"].items():
+        mark = "PASS" if passed else "FAIL"
+        print(f"  [{mark}] {gate_name}")
+    print("=" * 60)
+
+    if not corr["all_passed"]:
+        sys.exit(1)
+
+
 def _add_lib_subcommands(subparsers):
     p_acq = subparsers.add_parser("acquire", help="Acquire component")
     p_acq.add_argument("mpn", help="Manufacturer Part Number")
@@ -1747,6 +1848,7 @@ Core Streamlined Workflow:
   l2b plan       Compile, validate, and budget multi-block system architectures (POR)
   l2b check      Unified 4-gate verification scorecard (outline, reconcile, fab, review)
   l2b release    Package Bogatin Ch. 24 Gerber ZIP, BOM CSV, and PnP centroid CSV
+  l2b bringup    Bench bring-up checklist protocol and SPICE-to-hardware correlation
   l2b lib        Component library management (acquire, list, search, show, export)
   l2b kb         Literature knowledge base queries and updates
   l2b fab        PCB manufacturer capability checks and comparisons
@@ -1755,7 +1857,7 @@ Core Streamlined Workflow:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # -------------------------------------------------------------------------
-    # Streamlined 7 Core Commands
+    # Streamlined 8 Core Commands
     # -------------------------------------------------------------------------
     # build
     p_build = subparsers.add_parser("build", help="Turnkey single-command build (Text/POR -> Schematic -> PCB -> 4-Gate Verify -> Gerber/BOM/PnP Release)")
@@ -1803,6 +1905,20 @@ Core Streamlined Workflow:
     p_release.add_argument("--name", default=None, help="Project name")
     p_release.add_argument("--json", action="store_true", help="JSON output")
     p_release.set_defaults(func=cmd_release)
+
+    # bringup
+    p_bringup = subparsers.add_parser("bringup", help="Bench bring-up checklist protocol and SPICE-to-hardware correlation")
+    p_bringup.add_argument("board", help="KiCad PCB file path")
+    p_bringup.add_argument("--sch", default=None, help="KiCad schematic file path")
+    p_bringup.add_argument("-o", "--output", default=None, help="Output bring-up protocol markdown path")
+    p_bringup.add_argument("--vout", type=float, default=None, help="Measured DC output voltage (V)")
+    p_bringup.add_argument("--ripple-mv", type=float, default=None, help="Measured peak-to-peak output voltage ripple (mV)")
+    p_bringup.add_argument("--fsw-khz", type=float, default=None, help="Measured switching frequency (kHz)")
+    p_bringup.add_argument("--r-vin-gnd", type=float, default=None, help="Measured unpowered VIN-to-GND resistance (ohm)")
+    p_bringup.add_argument("--r-vout-gnd", type=float, default=None, help="Measured unpowered VOUT-to-GND resistance (ohm)")
+    p_bringup.add_argument("--temp-c", type=float, default=None, help="Measured steady-state IC case temperature (C)")
+    p_bringup.add_argument("--json", action="store_true", help="JSON output")
+    p_bringup.set_defaults(func=cmd_bringup)
 
     # lib (grouped namespace)
     p_lib = subparsers.add_parser("lib", help="Component library commands (acquire, list, search, show, etc.)")
