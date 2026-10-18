@@ -85,6 +85,64 @@ class EmittedProject:
     release_name: str = ""
 
 
+REQUIRED_FUNCTIONS: dict[str, dict[str, Any]] = {
+    "STM32F103": {
+        "SWD_HEADER": {"pins": ["PA13", "PA14"], "component": "J_SWD", "desc": "Programming header 1x04 (3V3, SWDIO, SWCLK, GND)"},
+        "NRST": {"pins": ["NRST"], "component": "C_NRST", "desc": "NRST 100 nF to GND"},
+        "BOOT0": {"pins": ["BOOT0"], "component": "R_BOOT0", "desc": "BOOT0 10k to GND"},
+        "DECOUPLING": {"pins": ["VDDA", "VDD_1", "VDD_2", "VDD_3"], "component": "C_MCU", "desc": "Decoupling caps <= 3.5mm of supplied pads"},
+    },
+    "RP2040": {
+        "CRYSTAL": {"pins": ["XIN", "XOUT"], "component": "Y1", "desc": "12 MHz crystal + 2x15 pF + 1k series"},
+        "QSPI_FLASH": {"pins": ["QSPI_SS_N", "QSPI_SCLK", "QSPI_SD0", "QSPI_SD1", "QSPI_SD2", "QSPI_SD3"], "component": "U_FLASH", "desc": "QSPI flash (W25Q-class, 8-pin, wired SS/SCLK/SD0-3)"},
+        "USB": {"pins": ["USB_DP", "USB_DM"], "component": "J_USB", "desc": "USB connector or 2-pin header for BOOTSEL/USB_DP/DM with 27 ohm series"},
+        "SWD_HEADER": {"pins": ["SWCLK", "SWD"], "component": "J_SWD", "desc": "SWD header"},
+        "CORE_SUPPLY": {"pins": ["DVDD_1", "DVDD_2", "VREG_VOUT", "VREG_VIN"], "component": "C_DVDD", "desc": "Core supply decoupling"},
+    },
+    "ESP32": {
+        "EN": {"pins": ["EN"], "component": "R_EN", "desc": "EN pull-up 10k + 1 uF to GND"},
+        "IO0": {"pins": ["IO0"], "component": "R_IO0", "desc": "IO0 pull-up 10k + header/button to GND"},
+        "UART_HEADER": {"pins": ["TXD0", "RXD0"], "component": "J_UART", "desc": "UART header (TX/RX/GND/3V3)"},
+        "STRAPPING": {"pins": ["IO2", "IO12", "IO15"], "component": "R_IO2", "desc": "IO2/IO12/IO15 strap per datasheet"},
+        "DECOUPLING": {"pins": ["3V3"], "component": "C_MCU", "desc": "Decoupling cap <= 3.5mm from VDD pad"},
+    },
+}
+
+ALLOWED_NC: set[str] = {
+    # General / dummy NC
+    "NC", "~", "RTS", "CTS",
+    # STM32 general unassigned GPIOs
+    "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PA8", "PA9", "PA10", "PA11", "PA12", "PA15",
+    "PB0", "PB1", "PB2", "PB3", "PB4", "PB5", "PB6", "PB7", "PB8", "PB9", "PB10", "PB11", "PB12", "PB13", "PB14", "PB15",
+    "PC13", "PC14", "PC15", "OSC_IN", "OSC_OUT",
+    # RP2040 general unassigned GPIOs
+    "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13",
+    "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20", "GPIO21", "GPIO22", "GPIO23", "GPIO24", "GPIO25",
+    "ADC_GPIO26", "ADC_GPIO27", "ADC_GPIO28", "ADC_GPIO29", "RUN",
+    # ESP32 general unassigned GPIOs & internal flash lines
+    "IO4", "IO5", "IO13", "IO14", "IO16", "IO17", "IO18", "IO19", "IO21", "IO22", "IO23", "IO25", "IO26", "IO27", "IO32", "IO33", "IO34", "IO35",
+    "SENSOR_VP", "SENSOR_VN", "SD2", "SD3", "CMD", "CLK", "SD0", "SD1", "TXD0", "RXD0",
+}
+
+
+def get_component_pad_position(comp: ComponentInstance, pin_number: str) -> tuple[float, float]:
+    """Compute absolute (x, y) coordinates for a component's pad in mm."""
+    import re
+    from src.emit.pcb import _footprint_pad_defs
+
+    cx = comp.placement_x if comp.placement_x is not None else 0.0
+    cy = comp.placement_y if comp.placement_y is not None else 0.0
+
+    pads = _footprint_pad_defs(comp, {})
+    for pad_line in pads:
+        m = re.search(r'\(pad\s+"' + re.escape(pin_number) + r'"\s+.*\(at\s+([-0-9.]+)\s+([-0-9.]+)', pad_line)
+        if m:
+            dx = float(m.group(1))
+            dy = float(m.group(2))
+            return (round(cx + dx, 3), round(cy + dy, 3))
+    return (cx, cy)
+
+
 def validate_system_por(por: SystemPOR) -> list[str]:
     """Validate electrical budget, UART crossover wiring, and bus pull-ups.
 
@@ -178,14 +236,16 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
     if por.mcu:
         mcu = por.mcu
         profile = resolve_component_profile(mcu.mpn, "mcu")
-        mcu_pkg_name = profile.package if mcu.package in ("", "LQFP-48") and profile.package else mcu.package
-        mcu_pkg = normalize_ic_package(mcu_pkg_name)
         mpn_up = mcu.mpn.upper()
 
         bypass_caps: list[ComponentInstance] = []
         ctrl_resistors: list[ComponentInstance] = []
 
-        if mpn_up.startswith("STM32") and mcu_pkg_name not in ("SOIC-8", "SO8"):
+        if mpn_up.startswith("STM32"):
+            mcu_pkg_name = "LQFP-48"
+            mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            mcu_px = 15.0
+            mcu_py = 28.0
             mcu_pins = [
                 PinConnection(pin_number="1", pin_name="VBAT", net_name="VOUT"),
                 PinConnection(pin_number="2", pin_name="PC13", net_name="MCU_PC13"),
@@ -193,7 +253,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 PinConnection(pin_number="4", pin_name="PC15", net_name="MCU_PC15"),
                 PinConnection(pin_number="5", pin_name="OSC_IN", net_name="MCU_OSC_IN"),
                 PinConnection(pin_number="6", pin_name="OSC_OUT", net_name="MCU_OSC_OUT"),
-                PinConnection(pin_number="7", pin_name="NRST", net_name="VOUT"),
+                PinConnection(pin_number="7", pin_name="NRST", net_name="MCU_NRST"),
                 PinConnection(pin_number="8", pin_name="VSSA", net_name="GND"),
                 PinConnection(pin_number="9", pin_name="VDDA", net_name="VOUT"),
                 PinConnection(pin_number="10", pin_name="PA0", net_name="MCU_IO0"),
@@ -230,12 +290,32 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 PinConnection(pin_number="41", pin_name="PB5", net_name="MCU_PB5"),
                 PinConnection(pin_number="42", pin_name="PB6", net_name="I2C_SCL"),
                 PinConnection(pin_number="43", pin_name="PB7", net_name="I2C_SDA"),
-                PinConnection(pin_number="44", pin_name="BOOT0", net_name="GND"),
+                PinConnection(pin_number="44", pin_name="BOOT0", net_name="MCU_BOOT0"),
                 PinConnection(pin_number="45", pin_name="PB8", net_name="MCU_PB8"),
                 PinConnection(pin_number="46", pin_name="PB9", net_name="MCU_PB9"),
                 PinConnection(pin_number="47", pin_name="VSS_3", net_name="GND"),
                 PinConnection(pin_number="48", pin_name="VDD_3", net_name="VOUT"),
             ]
+            u_mcu = ComponentInstance(
+                ref=mcu.ref,
+                value=mcu.mpn,
+                footprint=mcu_pkg,
+                symbol_lib=f"MCU:{mcu.mpn}",
+                pins=mcu_pins,
+                package=mcu_pkg_name,
+                mpn=mcu.mpn,
+                description=f"Microcontroller {mcu.mpn}",
+                placement_x=mcu_px,
+                placement_y=mcu_py,
+                schematic_x=100.0,
+                schematic_y=150.0,
+                ref_offset_y=0.0,
+            )
+            p9 = get_component_pad_position(u_mcu, "9")
+            p24 = get_component_pad_position(u_mcu, "24")
+            p36 = get_component_pad_position(u_mcu, "36")
+            p48 = get_component_pad_position(u_mcu, "48")
+
             bypass_caps = [
                 ComponentInstance(
                     ref="C_MCU",
@@ -244,9 +324,9 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling VSSA/VDDA",
-                    placement_x=15.0,
-                    placement_y=21.0,
+                    description="MCU Local Decoupling VDDA (<=3.5mm)",
+                    placement_x=round(p9[0] - 2.0, 3),
+                    placement_y=p9[1],
                     schematic_x=25.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -258,9 +338,9 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling VSS_1/VDD_1",
-                    placement_x=15.0,
-                    placement_y=35.0,
+                    description="MCU Local Decoupling VDD_1 (<=3.5mm)",
+                    placement_x=p24[0],
+                    placement_y=round(p24[1] + 2.0, 3),
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -272,9 +352,9 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling VSS_2/VDD_2",
-                    placement_x=8.0,
-                    placement_y=28.0,
+                    description="MCU Local Decoupling VDD_2 (<=3.5mm)",
+                    placement_x=round(p36[0] + 2.0, 3),
+                    placement_y=p36[1],
                     schematic_x=55.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -286,22 +366,89 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling VSS_3/VDD_3",
-                    placement_x=22.0,
-                    placement_y=28.0,
+                    description="MCU Local Decoupling VDD_3 (<=3.5mm)",
+                    placement_x=p48[0],
+                    placement_y=round(p48[1] - 2.0, 3),
                     schematic_x=70.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 ),
             ]
-            ctrl_resistors = []
+            ctrl_resistors = [
+                ComponentInstance(
+                    ref="J_SWD",
+                    value="SWD_Header",
+                    footprint="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+                    symbol_lib="Connector_Generic:Conn_01x04",
+                    pins=[
+                        PinConnection(pin_number="1", pin_name="1", net_name="VOUT"),
+                        PinConnection(pin_number="2", pin_name="2", net_name="MCU_SWDIO"),
+                        PinConnection(pin_number="3", pin_name="3", net_name="MCU_SWCLK"),
+                        PinConnection(pin_number="4", pin_name="4", net_name="GND"),
+                    ],
+                    package="1x04",
+                    description="SWD Programming Header (3V3, SWDIO, SWCLK, GND)",
+                    placement_x=35.0,
+                    placement_y=10.0,
+                    schematic_x=120.0,
+                    schematic_y=80.0,
+                ),
+                ComponentInstance(
+                    ref="C_NRST",
+                    value="100nF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_NRST"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="NRST Filter Capacitor 100nF",
+                    placement_x=24.0,
+                    placement_y=21.0,
+                    schematic_x=70.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="R_NRST",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_NRST")],
+                    package="0603",
+                    description="NRST Pull-Up Resistor 10k",
+                    placement_x=27.0,
+                    placement_y=21.0,
+                    schematic_x=70.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="R_BOOT0",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_BOOT0"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="BOOT0 Pull-Down Resistor 10k",
+                    placement_x=24.0,
+                    placement_y=24.0,
+                    schematic_x=85.0,
+                    schematic_y=130.0,
+                ),
+            ]
         elif mpn_up.startswith("ESP32"):
+            mcu_pkg_name = "ESP32-WROOM-32"
+            mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            mcu_px = 15.0
+            mcu_py = 23.0
             pin_dict = {}
             for name, num in profile.pin_map.items():
                 if num not in pin_dict:
                     net = (
-                        "VOUT" if name in ("3V3", "VDD", "EN", "IO0") else
-                        "GND" if ("GND" in name or name in ("IO2", "IO12", "IO15")) else
+                        "VOUT" if name in ("3V3", "VDD") else
+                        "GND" if ("GND" in name) else
+                        "MCU_EN" if name == "EN" else
+                        "MCU_IO0" if name == "IO0" else
+                        "MCU_IO2" if name == "IO2" else
+                        "MCU_IO12" if name == "IO12" else
+                        "MCU_IO15" if name == "IO15" else
                         "I2C_SDA" if name in ("IO21", "SDA") else
                         "I2C_SCL" if name in ("IO22", "SCL") else
                         "MCU_TX" if name in ("TXD0", "TX") else
@@ -310,6 +457,22 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     )
                     pin_dict[num] = PinConnection(pin_number=num, pin_name=name, net_name=net)
             mcu_pins = sorted(pin_dict.values(), key=lambda p: int(p.pin_number) if p.pin_number.isdigit() else 99)
+            u_mcu = ComponentInstance(
+                ref=mcu.ref,
+                value=mcu.mpn,
+                footprint=mcu_pkg,
+                symbol_lib=f"MCU:{mcu.mpn}",
+                pins=mcu_pins,
+                package=mcu_pkg_name,
+                mpn=mcu.mpn,
+                description=f"Microcontroller {mcu.mpn}",
+                placement_x=mcu_px,
+                placement_y=mcu_py,
+                schematic_x=100.0,
+                schematic_y=150.0,
+                ref_offset_y=0.0,
+            )
+            p2 = get_component_pad_position(u_mcu, "2")
             bypass_caps = [
                 ComponentInstance(
                     ref="C_MCU",
@@ -318,16 +481,130 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling",
-                    placement_x=6.0,
-                    placement_y=8.0,
+                    description="ESP32 3V3 Local Decoupling (<=3.5mm from Pad 2)",
+                    placement_x=round(p2[0] - 2.0, 3),
+                    placement_y=p2[1],
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 )
             ]
-            ctrl_resistors = []
+            ctrl_resistors = [
+                ComponentInstance(
+                    ref="R_EN",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_EN")],
+                    package="0603",
+                    description="EN Pull-Up Resistor 10k",
+                    placement_x=28.0,
+                    placement_y=15.0,
+                    schematic_x=60.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="C_EN",
+                    value="1uF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_EN"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="EN Delay Capacitor 1uF",
+                    placement_x=28.0,
+                    placement_y=18.0,
+                    schematic_x=60.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="R_IO0",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_IO0")],
+                    package="0603",
+                    description="IO0 Boot Pull-Up Resistor 10k",
+                    placement_x=28.0,
+                    placement_y=21.0,
+                    schematic_x=75.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="J_BOOT",
+                    value="BOOT_Header",
+                    footprint="Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+                    symbol_lib="Connector_Generic:Conn_01x02",
+                    pins=[PinConnection(pin_number="1", pin_name="1", net_name="MCU_IO0"), PinConnection(pin_number="2", pin_name="2", net_name="GND")],
+                    package="1x02",
+                    description="BOOT0 Header (IO0, GND)",
+                    placement_x=28.0,
+                    placement_y=26.0,
+                    schematic_x=75.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="J_UART",
+                    value="UART_Header",
+                    footprint="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+                    symbol_lib="Connector_Generic:Conn_01x04",
+                    pins=[
+                        PinConnection(pin_number="1", pin_name="1", net_name="VOUT"),
+                        PinConnection(pin_number="2", pin_name="2", net_name="MCU_TX"),
+                        PinConnection(pin_number="3", pin_name="3", net_name="MCU_RX"),
+                        PinConnection(pin_number="4", pin_name="4", net_name="GND"),
+                    ],
+                    package="1x04",
+                    description="UART Debug Header (3V3, TX, RX, GND)",
+                    placement_x=35.0,
+                    placement_y=10.0,
+                    schematic_x=120.0,
+                    schematic_y=80.0,
+                ),
+                ComponentInstance(
+                    ref="R_IO2",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_IO2"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="IO2 Strap Pull-Down 10k",
+                    placement_x=28.0,
+                    placement_y=30.0,
+                    schematic_x=90.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="R_IO12",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_IO12"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="IO12 Strap Pull-Down 10k",
+                    placement_x=28.0,
+                    placement_y=33.0,
+                    schematic_x=90.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="R_IO15",
+                    value="10k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="MCU_IO15")],
+                    package="0603",
+                    description="IO15 Strap Pull-Up 10k",
+                    placement_x=28.0,
+                    placement_y=36.0,
+                    schematic_x=90.0,
+                    schematic_y=140.0,
+                ),
+            ]
         elif mpn_up.startswith("RP2040"):
+            mcu_pkg_name = "QFN-56"
+            mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            mcu_px = 15.0
+            mcu_py = 28.0
             pin_dict = {}
             for name, num in profile.pin_map.items():
                 if num not in pin_dict:
@@ -335,6 +612,18 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                         "DVDD_1V1" if ("DVDD" in name or name == "VREG_VOUT") else
                         "VOUT" if ("IOVDD" in name or "USB_VDD" in name or name in ("ADC_AVDD", "VREG_VIN", "RUN", "NRST", "VDD")) else
                         "GND" if ("GND" in name or name == "TESTEN") else
+                        "XIN" if name == "XIN" else
+                        "MCU_XOUT" if name == "XOUT" else
+                        "QSPI_SS_N" if name == "QSPI_SS_N" else
+                        "QSPI_SD1" if name == "QSPI_SD1" else
+                        "QSPI_SD2" if name == "QSPI_SD2" else
+                        "QSPI_SD0" if name == "QSPI_SD0" else
+                        "QSPI_SCLK" if name == "QSPI_SCLK" else
+                        "QSPI_SD3" if name == "QSPI_SD3" else
+                        "MCU_USB_DP" if name == "USB_DP" else
+                        "MCU_USB_DM" if name == "USB_DM" else
+                        "MCU_SWCLK" if name == "SWCLK" else
+                        "MCU_SWDIO" if name in ("SWD", "SWDIO") else
                         "I2C_SDA" if name in ("GPIO4", "SDA") else
                         "I2C_SCL" if name in ("GPIO5", "SCL") else
                         "MCU_TX" if name in ("GPIO0", "TX") else
@@ -343,8 +632,22 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     )
                     pin_dict[num] = PinConnection(pin_number=num, pin_name=name, net_name=net)
             mcu_pins = sorted(pin_dict.values(), key=lambda p: int(p.pin_number) if p.pin_number.isdigit() else 99)
+            u_mcu = ComponentInstance(
+                ref=mcu.ref,
+                value=mcu.mpn,
+                footprint=mcu_pkg,
+                symbol_lib=f"MCU:{mcu.mpn}",
+                pins=mcu_pins,
+                package=mcu_pkg_name,
+                mpn=mcu.mpn,
+                description=f"Microcontroller {mcu.mpn}",
+                placement_x=mcu_px,
+                placement_y=mcu_py,
+                schematic_x=100.0,
+                schematic_y=150.0,
+                ref_offset_y=0.0,
+            )
             bypass_caps = [
-                # C_DVDD: 1 uF 0603 between DVDD_1V1 and GND within 3.5 mm of VREG_VOUT pad (pad 42 at 18.5, 25.4)
                 ComponentInstance(
                     ref="C_DVDD",
                     value="1uF",
@@ -359,7 +662,6 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     schematic_y=140.0,
                     ref_offset_y=-1.6,
                 ),
-                # 100 nF per DVDD pin: DVDD_1 (pad 23 at 15.6, 31.5)
                 ComponentInstance(
                     ref="C_DVDD1",
                     value="100nF",
@@ -374,7 +676,6 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     schematic_y=145.0,
                     ref_offset_y=-1.6,
                 ),
-                # 100 nF per DVDD pin: DVDD_2 (pad 50 at 14.8, 24.5)
                 ComponentInstance(
                     ref="C_DVDD2",
                     value="100nF",
@@ -389,7 +690,6 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
                 ),
-                # 1 uF on VREG_VIN (pad 41 at 18.5, 25.8)
                 ComponentInstance(
                     ref="C_VREG_VIN",
                     value="1uF",
@@ -404,7 +704,6 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     schematic_y=155.0,
                     ref_offset_y=-1.6,
                 ),
-                # Local MCU IOVDD Decoupling
                 ComponentInstance(
                     ref="C_MCU",
                     value="100nF",
@@ -412,15 +711,165 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     symbol_lib="Device:C",
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
-                    description="MCU Local Decoupling",
-                    placement_x=9.4,
-                    placement_y=25.4,
+                    description="MCU Local Decoupling (<=3.5mm from Pad 44)",
+                    placement_x=17.2,
+                    placement_y=22.5,
                     schematic_x=40.0,
                     schematic_y=160.0,
                     ref_offset_y=-1.6,
                 ),
             ]
-            ctrl_resistors = []
+            ctrl_resistors = [
+                ComponentInstance(
+                    ref="Y1",
+                    value="12MHz",
+                    footprint="Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm",
+                    symbol_lib="Device:Crystal",
+                    pins=[PinConnection(pin_number="1", pin_name="1", net_name="XIN"), PinConnection(pin_number="2", pin_name="2", net_name="XOUT")],
+                    package="3225",
+                    description="12 MHz Crystal Resonator",
+                    placement_x=24.0,
+                    placement_y=33.0,
+                    schematic_x=60.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="R_XOUT",
+                    value="1k",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_XOUT"), PinConnection(pin_number="2", pin_name="~", net_name="XOUT")],
+                    package="0603",
+                    description="Crystal Drive Resistor 1k",
+                    placement_x=27.0,
+                    placement_y=33.0,
+                    schematic_x=65.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="C_XIN",
+                    value="15pF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="XIN"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="Crystal Load Capacitor 15pF",
+                    placement_x=24.0,
+                    placement_y=36.5,
+                    schematic_x=60.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="C_XOUT",
+                    value="15pF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="XOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="Crystal Load Capacitor 15pF",
+                    placement_x=27.0,
+                    placement_y=36.5,
+                    schematic_x=65.0,
+                    schematic_y=130.0,
+                ),
+                ComponentInstance(
+                    ref="U_FLASH",
+                    value="W25Q128JVS",
+                    footprint="Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+                    symbol_lib="Memory_Flash:W25Q128JVS",
+                    pins=[
+                        PinConnection(pin_number="1", pin_name="~{CS}", net_name="QSPI_SS_N"),
+                        PinConnection(pin_number="2", pin_name="DO(IO1)", net_name="QSPI_SD1"),
+                        PinConnection(pin_number="3", pin_name="~{WP}(IO2)", net_name="QSPI_SD2"),
+                        PinConnection(pin_number="4", pin_name="GND", net_name="GND"),
+                        PinConnection(pin_number="5", pin_name="DI(IO0)", net_name="QSPI_SD0"),
+                        PinConnection(pin_number="6", pin_name="CLK", net_name="QSPI_SCLK"),
+                        PinConnection(pin_number="7", pin_name="~{HOLD}(IO3)", net_name="QSPI_SD3"),
+                        PinConnection(pin_number="8", pin_name="VCC", net_name="VOUT"),
+                    ],
+                    package="SOIC-8",
+                    description="128Mb QSPI Nor Flash Memory",
+                    placement_x=38.0,
+                    placement_y=25.0,
+                    schematic_x=120.0,
+                    schematic_y=120.0,
+                ),
+                ComponentInstance(
+                    ref="C_FLASH",
+                    value="100nF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="Flash Decoupling Capacitor 100nF",
+                    placement_x=38.0,
+                    placement_y=19.0,
+                    schematic_x=120.0,
+                    schematic_y=110.0,
+                ),
+                ComponentInstance(
+                    ref="R_USBDM",
+                    value="27R",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_USB_DM"), PinConnection(pin_number="2", pin_name="~", net_name="USB_DM")],
+                    package="0603",
+                    description="USB D- Termination Resistor 27R",
+                    placement_x=25.0,
+                    placement_y=16.0,
+                    schematic_x=80.0,
+                    schematic_y=90.0,
+                ),
+                ComponentInstance(
+                    ref="R_USBDP",
+                    value="27R",
+                    footprint="Resistor_SMD:R_0603_1608Metric",
+                    symbol_lib="Device:R",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="MCU_USB_DP"), PinConnection(pin_number="2", pin_name="~", net_name="USB_DP")],
+                    package="0603",
+                    description="USB D+ Termination Resistor 27R",
+                    placement_x=25.0,
+                    placement_y=18.5,
+                    schematic_x=80.0,
+                    schematic_y=100.0,
+                ),
+                ComponentInstance(
+                    ref="J_USB",
+                    value="USB_Header",
+                    footprint="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+                    symbol_lib="Connector_Generic:Conn_01x04",
+                    pins=[
+                        PinConnection(pin_number="1", pin_name="1", net_name="VIN"),
+                        PinConnection(pin_number="2", pin_name="2", net_name="USB_DM"),
+                        PinConnection(pin_number="3", pin_name="3", net_name="USB_DP"),
+                        PinConnection(pin_number="4", pin_name="4", net_name="GND"),
+                    ],
+                    package="1x04",
+                    description="USB Header (VBUS, D-, D+, GND)",
+                    placement_x=35.0,
+                    placement_y=10.0,
+                    schematic_x=120.0,
+                    schematic_y=80.0,
+                ),
+                ComponentInstance(
+                    ref="J_SWD",
+                    value="SWD_Header",
+                    footprint="Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+                    symbol_lib="Connector_Generic:Conn_01x04",
+                    pins=[
+                        PinConnection(pin_number="1", pin_name="1", net_name="VOUT"),
+                        PinConnection(pin_number="2", pin_name="2", net_name="MCU_SWDIO"),
+                        PinConnection(pin_number="3", pin_name="3", net_name="MCU_SWCLK"),
+                        PinConnection(pin_number="4", pin_name="4", net_name="GND"),
+                    ],
+                    package="1x04",
+                    description="SWD Debug Header (3V3, SWDIO, SWCLK, GND)",
+                    placement_x=45.0,
+                    placement_y=10.0,
+                    schematic_x=140.0,
+                    schematic_y=80.0,
+                ),
+            ]
         else:
             mcu_pins = [
                 PinConnection(pin_number="1", pin_name="VDD", net_name="VOUT"),
@@ -452,24 +901,26 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 )
             ]
             ctrl_resistors = []
+            mcu_pkg_name = profile.package if profile.package else "SOIC-8"
+            mcu_pkg = normalize_ic_package(mcu_pkg_name)
+            mcu_px = 15.0
+            mcu_py = 28.0
+            u_mcu = ComponentInstance(
+                ref=mcu.ref,
+                value=mcu.mpn,
+                footprint=mcu_pkg,
+                symbol_lib=f"MCU:{mcu.mpn}",
+                pins=mcu_pins,
+                package=mcu_pkg_name,
+                mpn=mcu.mpn,
+                description=f"Microcontroller {mcu.mpn}",
+                placement_x=mcu_px,
+                placement_y=mcu_py,
+                schematic_x=100.0,
+                schematic_y=150.0,
+                ref_offset_y=0.0,
+            )
 
-        mcu_px = 15.0
-        mcu_py = 23.0 if mpn_up.startswith("ESP32") else 28.0
-        u_mcu = ComponentInstance(
-            ref=mcu.ref,
-            value=mcu.mpn,
-            footprint=mcu_pkg,
-            symbol_lib=f"MCU:{mcu.mpn}",
-            pins=mcu_pins,
-            package=mcu_pkg_name,
-            mpn=mcu.mpn,
-            description=f"Microcontroller {mcu.mpn}",
-            placement_x=mcu_px,
-            placement_y=mcu_py,
-            schematic_x=100.0,
-            schematic_y=150.0,
-            ref_offset_y=0.0,
-        )
         circuit.components.append(u_mcu)
         circuit.components.extend(bypass_caps)
         circuit.components.extend(ctrl_resistors)
@@ -703,7 +1154,9 @@ def validate_rail_voltages(circuit: SynthesizedCircuit) -> list[str]:
 
 
 def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:
-    """Confirm that every named net in circuit.nets has >= 2 connected pins."""
+    """Confirm that every named net in circuit.nets has >= 2 connected pins,
+    all required MCU pins are connected (no_connect is a failure),
+    and no_connect is allowed only for pins in ALLOWED_NC."""
     counts: dict[str, int] = {}
     for comp in circuit.components:
         for p in comp.pins:
@@ -722,6 +1175,35 @@ def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:
             msg = f"Connected net '{net_name}' has degree {cnt} (< 2)"
             if msg not in violations:
                 violations.append(msg)
+
+    # Required pin lint & NC check
+    for comp in circuit.components:
+        mpn_up = (comp.mpn or comp.value or "").upper()
+        mcu_key = None
+        for k in REQUIRED_FUNCTIONS:
+            if k in mpn_up:
+                mcu_key = k
+                break
+
+        req_pins: set[str] = set()
+        if mcu_key:
+            for func_info in REQUIRED_FUNCTIONS[mcu_key].values():
+                for p_req in func_info["pins"]:
+                    req_pins.add(p_req)
+
+        for p in comp.pins:
+            p_connected = bool(p.net_name and p.net_name.strip() and p.net_name != "NC")
+            is_required = (p.pin_name in req_pins)
+            if is_required:
+                if not p_connected:
+                    violations.append(
+                        f"Required pin {comp.ref}.{p.pin_number} ({p.pin_name}) on {mcu_key} has no connection (no_connect)"
+                    )
+            elif not p_connected:
+                if p.pin_name not in ALLOWED_NC:
+                    violations.append(
+                        f"Unconnected pin {comp.ref}.{p.pin_number} ({p.pin_name}) is not in ALLOWED_NC"
+                    )
 
     return sorted(violations)
 

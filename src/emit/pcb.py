@@ -114,9 +114,19 @@ def _footprint_pad_defs(comp: ComponentInstance, net_map: dict[str, int]) -> lis
 
     pads: list[str] = []
 
-    if "pinheader_1x02" in lib or "conn_01x02" in lib:
+    if "pinheader_1x04" in lib or "conn_01x04" in lib:
+        for idx in range(1, 5):
+            y_pos = -3.81 + (idx - 1) * 2.54
+            shape = "rect" if idx == 1 else "oval"
+            pads.append(f'    (pad "{idx}" thru_hole {shape} (at 0 {y_pos:.3f}) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause(str(idx))})')
+
+    elif "pinheader_1x02" in lib or "conn_01x02" in lib:
         pads.append(f'    (pad "1" thru_hole rect (at 0 -1.27) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("1")})')
         pads.append(f'    (pad "2" thru_hole oval (at 0 1.27) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") {net_clause("2")})')
+
+    elif "crystal" in lib:
+        pads.append(f'    (pad "1" smd rect (at -1.1 0) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("1")})')
+        pads.append(f'    (pad "2" smd rect (at 1.1 0) (size 1.0 1.2) (layers "F.Cu" "F.Paste" "F.Mask") {net_clause("2")})')
 
     elif "testpoint" in lib:
         pads.append(f'    (pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu" "F.Mask") {net_clause("1")})')
@@ -248,8 +258,12 @@ def _get_footprint_extents(comp: ComponentInstance) -> tuple[float, float]:
     lib = comp.footprint.lower()
     base_w, base_h = (3.5, 3.5)
     known = True
-    if "pinheader_1x02" in lib or "conn_01x02" in lib:
+    if "pinheader_1x04" in lib or "conn_01x04" in lib:
+        base_w, base_h = (3.5, 11.0)
+    elif "pinheader_1x02" in lib or "conn_01x02" in lib:
         base_w, base_h = (3.5, 6.0)
+    elif "crystal" in lib:
+        base_w, base_h = (3.5, 2.5)
     elif "testpoint" in lib:
         base_w, base_h = (2.0, 2.0)
     elif "c_0805" in lib or "led_0805" in lib:
