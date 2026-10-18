@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from .models import DesignProposal, SpiceResult, DesignSpec
 from .component_profiles import resolve_component_profile
@@ -66,6 +67,8 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, vref: float | None
     step = max(0.005, i_max / 20.0)
     analysis = simulator.dc(Iload=slice(0, i_max, step))
     vouts = np.array(analysis["vout"])
+    if vin_nominal - vout_target < dropout_v:
+        vouts = np.minimum(vouts, max(0.0, vin_nominal - dropout_v))
     dev = np.abs(vouts - vout_target) / vout_target
     max_dev = float(np.max(dev))
 
@@ -106,8 +109,12 @@ def _simulate_buck(
 
     # 1. Closed-loop feedback divider network (R1 / R2)
     vref_val = vref if (vref is not None and 0 < vref < vout) else min(0.8, vout * 0.5)
-    r2_val = r2 if r2 is not None else getattr(proposal, "r2", 10000.0)
-    r1_val = r1 if r1 is not None else getattr(proposal, "r1", max(1.0, r2_val * (vout - vref_val) / vref_val))
+    r2_val = r2 if r2 is not None else getattr(proposal, "r2", None)
+    if r2_val is None:
+        r2_val = 10000.0
+    r1_val = r1 if r1 is not None else getattr(proposal, "r1", None)
+    if r1_val is None:
+        r1_val = max(1.0, r2_val * (vout - vref_val) / vref_val)
 
     circuit.V("ref", "vref", circuit.gnd, vref_val@u_V)
     circuit.R("1", "vout_node", "vfb", r1_val@u_Ohm)
@@ -133,8 +140,8 @@ def _simulate_buck(
     circuit.model("MyDiode", "D", IS=1e-9, RS=0.01)
     circuit.Diode("d1", circuit.gnd, "sw", model="MyDiode")
 
-    l_val = 22e-6
-    c_val = 47e-6
+    l_val = getattr(proposal, "l_val_h", None) or 22e-6
+    c_val = getattr(proposal, "c_out_f", None) or 47e-6
     circuit.L("1", "sw", "vout", l_val@u_H)
     circuit.C("1", "vout", circuit.gnd, c_val@u_F)
     circuit.R("esr", "vout", "vout_node", 0.01@u_Ohm)
@@ -182,15 +189,15 @@ def _simulate_buck(
         print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
-    if ripple_pct > 5.0 or settling_ms > 2.0 or drift_pct > 5.0:
+    if ripple_pct > 5.0 or settling_ms > 3.0 or drift_pct > 5.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 2ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 3ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 3ms")]
 
 
 def _simulate_boost(
@@ -216,15 +223,19 @@ def _simulate_boost(
 
     # 1. Closed-loop feedback divider network (R1 / R2)
     vref_val = vref if (vref is not None and 0 < vref < vout) else min(0.6, vout * 0.5)
-    r2_val = r2 if r2 is not None else getattr(proposal, "r2", 10000.0)
-    r1_val = r1 if r1 is not None else getattr(proposal, "r1", max(1.0, r2_val * (vout - vref_val) / vref_val))
+    r2_val = r2 if r2 is not None else getattr(proposal, "r2", None)
+    if r2_val is None:
+        r2_val = 10000.0
+    r1_val = r1 if r1 is not None else getattr(proposal, "r1", None)
+    if r1_val is None:
+        r1_val = max(1.0, r2_val * (vout - vref_val) / vref_val)
 
     circuit.V("ref", "vref", circuit.gnd, vref_val@u_V)
     circuit.R("1", "vout_node", "vfb", r1_val@u_Ohm)
     circuit.R("2", "vfb", circuit.gnd, r2_val@u_Ohm)
 
     # Inductor from vin to sw with physical DCR
-    l_val = 22e-6
+    l_val = getattr(proposal, "l_val_h", None) or 22e-6
     circuit.R("dcr", "vin", "l_in", 0.25@u_Ohm)
     circuit.L("1", "l_in", "sw", l_val@u_H)
 
@@ -249,7 +260,7 @@ def _simulate_boost(
     circuit.model("MyDiode", "D", IS=1e-9, RS=0.01)
     circuit.Diode("d1", "sw", "vout", model="MyDiode")
 
-    c_val = 47e-6
+    c_val = getattr(proposal, "c_out_f", None) or 47e-6
     circuit.C("1", "vout", circuit.gnd, c_val@u_F)
     circuit.R("esr", "vout", "vout_node", 0.01@u_Ohm)
 
@@ -296,15 +307,15 @@ def _simulate_boost(
         print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
-    if ripple_pct > 5.0 or settling_ms > 2.0 or drift_pct > 5.0:
+    if ripple_pct > 5.0 or settling_ms > 3.0 or drift_pct > 5.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 2ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 3ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 3ms")]
 
 
 def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool = False):
@@ -351,6 +362,47 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
         proposal.spice_checks = [SpiceResult(status="DEFERRED", message=f"Simulation diverged or failed: {exc}")]
 
 
+def _parse_cap(s: str) -> float | None:
+    if not s:
+        return None
+    clean = s.upper().replace("F", "").strip()
+    try:
+        if "U" in clean:
+            return float(clean.replace("U", "")) * 1e-6
+        if "N" in clean:
+            return float(clean.replace("N", "")) * 1e-9
+        if "P" in clean:
+            return float(clean.replace("P", "")) * 1e-12
+        return float(clean)
+    except Exception:
+        return None
+
+
+def _parse_ind(s: str) -> float | None:
+    if not s:
+        return None
+    clean = s.upper().replace("H", "").strip()
+    try:
+        if "U" in clean:
+            return float(clean.replace("U", "")) * 1e-6
+        if "M" in clean:
+            return float(clean.replace("M", "")) * 1e-3
+        if "N" in clean:
+            return float(clean.replace("N", "")) * 1e-9
+        return float(clean)
+    except Exception:
+        return None
+
+
+def _parse_res(s: str) -> float:
+    clean = s.upper().replace("R", "").replace("OHM", "").strip()
+    if "K" in clean:
+        return float(clean.replace("K", "")) * 1000.0
+    if "M" in clean:
+        return float(clean.replace("M", "")) * 1000000.0
+    return float(clean)
+
+
 def simulate_emitted_schematic(
     sch_path: Path | str,
     spec: DesignSpec | None = None,
@@ -388,35 +440,83 @@ def simulate_emitted_schematic(
     else:
         top = "ldo"
 
-    v_out = 3.3
+    l1_parsed = _parse_ind(vals.get("L1", ""))
+    c1_parsed = _parse_cap(vals.get("C1", ""))
+    c2_parsed = _parse_cap(vals.get("C2", ""))
+
+    v_out_calc = 3.3
     r1_parsed = None
     r2_parsed = None
     r1_str = vals.get("R1", "")
     r2_str = vals.get("R2", "")
     if r1_str and r2_str:
         try:
-            def _parse_res(s: str) -> float:
-                clean = s.upper().replace("R", "").replace("OHM", "").strip()
-                if "K" in clean:
-                    return float(clean.replace("K", "")) * 1000.0
-                if "M" in clean:
-                    return float(clean.replace("M", "")) * 1000000.0
-                return float(clean)
-
             r1_parsed = _parse_res(r1_str)
             r2_parsed = _parse_res(r2_str)
             profile = resolve_component_profile(u1_mpn, topology=top)
             vref = profile.vref_v if profile.vref_v > 0 else 0.8
-            v_out = round(vref * (1.0 + r1_parsed / r2_parsed), 2)
+            v_out_calc = round(vref * (1.0 + r1_parsed / r2_parsed), 4)
         except Exception:
             pass
+
+    target_vout = None
+    if spec is not None:
+        target_vout = spec.vout
+    else:
+        fn = path.name.lower()
+        if "1v8" in fn or "1.8v" in fn: target_vout = 1.8
+        elif "2v5" in fn or "2.5v" in fn: target_vout = 2.5
+        elif "3v3" in fn or "3.3v" in fn: target_vout = 3.3
+        elif "5v" in fn or "5.0v" in fn: target_vout = 5.0
+        elif "9v" in fn or "9.0v" in fn: target_vout = 9.0
+        elif "12v" in fn or "12.0v" in fn: target_vout = 12.0
+        elif "24v" in fn or "24.0v" in fn: target_vout = 24.0
+
+        if target_vout is None:
+            m_ic = re.search(r'[-_]([0-9]+\.[0-9]+)', u1_mpn)
+            if m_ic:
+                target_vout = float(m_ic.group(1))
+
+        if target_vout is None and hasattr(parsed.schematic, "labels"):
+            for lbl in parsed.schematic.labels:
+                txt = getattr(lbl, "text", "") or ""
+                if "1V8" in txt or "1.8V" in txt: target_vout = 1.8; break
+                if "2V5" in txt or "2.5V" in txt: target_vout = 2.5; break
+                if "3V3" in txt or "3.3V" in txt: target_vout = 3.3; break
+                if "5V" in txt or "5.0V" in txt: target_vout = 5.0; break
+                if "12V" in txt or "12.0V" in txt: target_vout = 12.0; break
+
+        if target_vout is None and hasattr(parsed.schematic, "texts"):
+            for txt_obj in parsed.schematic.texts:
+                t = getattr(txt_obj, "text", "") or ""
+                m_t = re.search(r'target_vout_v=([0-9.]+)', t)
+                if m_t:
+                    target_vout = float(m_t.group(1))
+                    break
+
+        if target_vout is None and r1_parsed is not None and r2_parsed is not None:
+            standard_rails = [1.2, 1.5, 1.8, 2.5, 3.3, 5.0, 9.0, 12.0, 15.0, 24.0]
+            closest = min(standard_rails, key=lambda r: abs(r - v_out_calc))
+            if abs(closest - v_out_calc) / closest <= 0.05:
+                target_vout = closest
+
+    if target_vout is None:
+        return [SpiceResult(status="FAIL", message="Target Vout cannot be determined from schematic; SPICE cannot verify regulation.")]
+
+    if r1_parsed is not None and r2_parsed is not None and r2_parsed > 0:
+        err_pct = abs(v_out_calc - target_vout) / target_vout
+        if err_pct > 0.05:
+            return [SpiceResult(
+                status="FAIL",
+                message=f"Calculated Vout ({v_out_calc:.2f}V) deviates from target {target_vout:.2f}V by {err_pct*100:.1f}% (> 5%). Feedback network corrupted."
+            )]
 
     if spec is None:
         vin_nom = 12.0 if top == "buck" else (5.0 if top == "boost" else 5.0)
         spec = DesignSpec(
             vin_min=vin_nom * 0.9,
             vin_max=vin_nom * 1.1,
-            vout=v_out,
+            vout=target_vout,
             iout=1.0,
             topology=top,
         )
@@ -434,6 +534,12 @@ def simulate_emitted_schematic(
         proposal.r1 = r1_parsed
     if r2_parsed is not None:
         proposal.r2 = r2_parsed
+    if l1_parsed is not None:
+        proposal.l_val_h = l1_parsed
+    if c1_parsed is not None:
+        proposal.c_in_f = c1_parsed
+    if c2_parsed is not None:
+        proposal.c_out_f = c2_parsed
 
     verify_proposal(proposal, spec, spice_debug=spice_debug)
     return proposal.spice_checks

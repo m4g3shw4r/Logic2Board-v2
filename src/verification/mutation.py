@@ -41,19 +41,27 @@ def inject_fault(
     m_sch = sch_text
 
     if fault_class == "pin_swap":
-        # Swap VIN and GND net assignments on U1 in PCB
-        if '(net 1 "GND")' in m_pcb and '(net 2 "VIN")' in m_pcb:
-            m_pcb = m_pcb.replace('(net 1 "GND")', '__SWAP_TMP__', 1)
-            m_pcb = m_pcb.replace('(net 2 "VIN")', '(net 1 "GND")', 1)
-            m_pcb = m_pcb.replace('__SWAP_TMP__', '(net 2 "VIN")', 1)
-        elif 'GND' in m_pcb and 'VIN' in m_pcb:
-            m_pcb = m_pcb.replace('"GND"', '__SWAP_TMP__', 1)
-            m_pcb = m_pcb.replace('"VIN"', '"GND"', 1)
-            m_pcb = m_pcb.replace('__SWAP_TMP__', '"VIN"', 1)
+        # Swap net assignments on different nets/pads based on trial_index
+        swap_pairs = [
+            ('"VIN"', '"GND"'),
+            ('"SW"', '"GND"'),
+            ('"FB"', '"GND"'),
+            ('"VOUT"', '"GND"'),
+            ('"BOOT"', '"SW"'),
+        ]
+        n1, n2 = swap_pairs[trial_index % len(swap_pairs)]
+        if n1 in m_pcb and n2 in m_pcb:
+            tmp = f'"__SWAP_TMP_{trial_index}__"'
+            m_pcb = m_pcb.replace(n1, tmp, 1)
+            m_pcb = m_pcb.replace(n2, n1, 1)
+            m_pcb = m_pcb.replace(tmp, n2, 1)
+        else:
+            m_pcb = m_pcb.replace('"GND"', f'"__PIN_SWAP_{trial_index}__"', 1)
 
     elif fault_class == "cap_moved_10mm":
-        # Shift decoupling capacitor C1 or C2 by +10.0mm (moving >= 11.5mm from U1)
+        # Shift decoupling capacitor C1 or C2 by +(10.0 + trial_index * 1.25) mm
         target_ref = "C1" if (trial_index % 2 == 0) else "C2"
+        shift_mm = 10.0 + trial_index * 1.25
         parts = m_pcb.split("(footprint ")
         new_parts = []
         modified = False
@@ -62,50 +70,60 @@ def inject_fault(
                 m = re.search(r'(\(at\s+)([0-9.]+)(\s+[0-9.]+\s+[0-9.]+\))', part)
                 if m:
                     orig_x = float(m.group(2))
-                    new_x = orig_x + 10.0
-                    part = part[:m.start(2)] + f"{new_x:.2f}" + part[m.end(2):]
+                    new_x = orig_x + shift_mm
+                    part = part[:m.start(2)] + f"{new_x:.3f}" + part[m.end(2):]
                     modified = True
             new_parts.append(part)
         m_pcb = "(footprint ".join(new_parts)
 
     elif fault_class == "net_renamed":
-        # Rename net on one pad in .kicad_pcb
-        if '(net 2 "VIN")' in m_pcb:
-            m_pcb = m_pcb.replace('(net 2 "VIN")', '(net 99 "VIN_MUTATED_FAULT")', 1)
+        # Rename net on pad in .kicad_pcb with unique net name per trial
+        net_name = f"MUT_NET_{trial_index}"
+        targets = ['(net 2 "VIN")', '(net 3 "SW")', '(net 4 "FB")', '(net 5 "VOUT")', '(net 1 "GND")']
+        t = targets[trial_index % len(targets)]
+        if t in m_pcb:
+            m_pcb = m_pcb.replace(t, f'(net 99 "{net_name}")', 1)
         else:
-            m_pcb = m_pcb.replace('"VIN"', '"VIN_MUTATED_FAULT"', 1)
+            m_pcb = m_pcb.replace('"VIN"', f'"{net_name}"', 1)
 
     elif fault_class == "track_width_halved":
-        # Reduce a track width to 0.05 mm (2 mil, below fab min of 0.127 mm / 5 mil)
+        # Reduce a track width below fab min (0.127 mm) with varying width per trial
+        new_w = f"{0.040 + (trial_index % 6) * 0.010:.3f}"
         if '(width 1.05)' in m_pcb:
-            m_pcb = m_pcb.replace('(width 1.05)', '(width 0.05)', 1)
+            m_pcb = m_pcb.replace('(width 1.05)', f'(width {new_w})', 1)
         elif '(width 0.3)' in m_pcb:
-            m_pcb = m_pcb.replace('(width 0.3)', '(width 0.05)', 1)
+            m_pcb = m_pcb.replace('(width 0.3)', f'(width {new_w})', 1)
         else:
-            m_pcb = re.sub(r'\(width\s+[0-9.]+\)', '(width 0.05)', m_pcb, count=1)
+            m_pcb = re.sub(r'\(width\s+[0-9.]+\)', f'(width {new_w})', m_pcb, count=1)
 
     elif fault_class == "via_drill_below_min":
-        # Reduce via drill to 0.10 mm (3.9 mil, below fab min of 0.30 mm / 11.8 mil)
+        # Reduce via drill below fab min (0.30 mm) with varying drill per trial
+        new_d = f"{0.100 + (trial_index % 6) * 0.010:.3f}"
         if '(drill 0.65)' in m_pcb:
-            m_pcb = m_pcb.replace('(drill 0.65)', '(drill 0.10)', 1)
+            m_pcb = m_pcb.replace('(drill 0.65)', f'(drill {new_d})', 1)
         else:
-            m_pcb = re.sub(r'\(drill\s+[0-9.]+\)', '(drill 0.10)', m_pcb, count=1)
+            m_pcb = re.sub(r'\(drill\s+[0-9.]+\)', f'(drill {new_d})', m_pcb, count=1)
 
     elif fault_class == "edge_cuts_gap":
-        # Shift one endpoint of Edge.Cuts by 2.0 mm to open the polygon
-        # (gr_line (start 50 35) (end 0 35) (layer "Edge.Cuts") ...)
-        m_pcb = re.sub(r'(\(gr_line\s+\(start\s+[0-9.]+\s+[0-9.]+\)\s+\(end\s+0)(\s+35)', r'\1 37.0', m_pcb, count=1)
+        # Shift one endpoint of Edge.Cuts by 2.0 + trial_index * 0.5 mm to open polygon
+        shift = 2.0 + trial_index * 0.5
+        new_y = 35.0 + shift
+        m_pcb = re.sub(r'(\(gr_line\s+\(start\s+[0-9.]+\s+[0-9.]+\)\s+\(end\s+0)(\s+35(?:\.[0-9]+)?)', rf'\1 {new_y:.2f}', m_pcb, count=1)
 
     elif fault_class == "power_bom_corrupted":
-        # Corrupt L1 value to 0.01uH or R1 to 999k
+        # Corrupt L1 or R1 value with varying corrupted values per trial
+        l_vals = ["0.01uH", "0.02uH", "0.05uH", "0.08uH", "0.12uH", "0.15uH"]
+        r_vals = ["999k", "1200k", "850k", "750k", "600k", "500k"]
         if trial_index % 2 == 0:
-            m_pcb = re.sub(r'(\(fp_text\s+value\s+)"[0-9.]+uH"', r'\1"0.01uH"', m_pcb, count=1)
+            c_val = l_vals[(trial_index // 2) % len(l_vals)]
+            m_pcb = re.sub(r'(\(fp_text\s+value\s+)"[0-9.]+uH"', rf'\1"{c_val}"', m_pcb, count=1)
             if m_sch:
-                m_sch = re.sub(r'(\(property\s+"Value"\s+)"[0-9.]+uH"', r'\1"0.01uH"', m_sch, count=1)
+                m_sch = re.sub(r'(\(property\s+"Value"\s+)"[0-9.]+uH"', rf'\1"{c_val}"', m_sch, count=1)
         else:
-            m_pcb = re.sub(r'(\(fp_text\s+value\s+)"[0-9.]+k"', r'\1"999k"', m_pcb, count=1)
+            c_val = r_vals[(trial_index // 2) % len(r_vals)]
+            m_pcb = re.sub(r'(\(fp_text\s+value\s+)"[0-9.]+k"', rf'\1"{c_val}"', m_pcb, count=1)
             if m_sch:
-                m_sch = re.sub(r'(\(property\s+"Value"\s+)"[0-9.]+k"', r'\1"999k"', m_sch, count=1)
+                m_sch = re.sub(r'(\(property\s+"Value"\s+)"[0-9.]+k"', rf'\1"{c_val}"', m_sch, count=1)
 
     return (m_pcb, m_sch)
 
@@ -127,6 +145,8 @@ def run_mutation_suite(
     Returns:
         Summary dict containing detection count, trials, and c_gate per class.
     """
+    import hashlib
+
     pcb_p = Path(pcb_path)
     sch_p = Path(sch_path) if sch_path else None
 
@@ -143,10 +163,15 @@ def run_mutation_suite(
         for f_class in FAULT_CLASSES:
             caught_count = 0
             gate_catch_histogram: dict[str, int] = {}
+            mutant_hashes: set[str] = set()
 
             for trial in range(trials_per_class):
                 total_injected += 1
                 mut_pcb_text, mut_sch_text = inject_fault(pcb_orig, sch_orig, f_class, trial)
+                assert mut_pcb_text != pcb_orig, f"Fault class '{f_class}' trial {trial} failed to modify PCB text!"
+
+                mut_hash = hashlib.sha256(mut_pcb_text.encode("utf-8")).hexdigest()
+                mutant_hashes.add(mut_hash)
 
                 trial_pcb = tmp_path / f"mut_{f_class}_{trial}.kicad_pcb"
                 trial_pcb.write_text(mut_pcb_text, encoding="utf-8")
@@ -177,6 +202,7 @@ def run_mutation_suite(
                 "caught": caught_count,
                 "c_gate": round(c_gate, 4),
                 "passed_threshold": bool(c_gate >= 0.95),
+                "unique_mutants": len(mutant_hashes),
                 "catching_gates": gate_catch_histogram,
             }
 

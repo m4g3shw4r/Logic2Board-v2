@@ -78,11 +78,11 @@ class PinConnection(BaseModel):
         net_name: str = "",
         **data: Any,
     ) -> None:
-        if pin_number and "pin_number" not in data:
+        if pin_number is not None and "pin_number" not in data:
             data["pin_number"] = pin_number
-        if pin_name and "pin_name" not in data:
+        if pin_name is not None and "pin_name" not in data:
             data["pin_name"] = pin_name
-        if net_name and "net_name" not in data:
+        if net_name is not None and "net_name" not in data:
             data["net_name"] = net_name
         super().__init__(**data)
 

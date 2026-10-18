@@ -22,6 +22,7 @@ class ComponentProfile:
     iq_ma: float
     r_theta_ja: float
     dropout_v: float
+    vin_max_v: float = 28.0
     pin_map: dict[str, str] = field(default_factory=dict)
 
 
@@ -36,7 +37,21 @@ CURATED_PROFILES: dict[str, ComponentProfile] = {
         iq_ma=0.012,
         r_theta_ja=160.0,
         dropout_v=0.0,
+        vin_max_v=28.0,
         pin_map={"GND": "1", "SW": "2", "VIN": "3", "FB": "4", "EN": "5", "BOOT": "6"},
+    ),
+    "TPS54360": ComponentProfile(
+        mpn_prefix="TPS54360",
+        topology="buck",
+        package="SOIC-8",
+        fsw_hz=400e3,
+        vref_v=0.800,
+        rds_on_ohm=0.09,
+        iq_ma=0.15,
+        r_theta_ja=50.0,
+        dropout_v=0.0,
+        vin_max_v=60.0,
+        pin_map={"BOOT": "1", "VIN": "2", "EN": "3", "RT": "4", "FB": "5", "COMP": "6", "GND": "7", "SW": "8"},
     ),
     "MC34063": ComponentProfile(
         mpn_prefix="MC34063",
@@ -127,6 +142,7 @@ CURATED_PROFILES: dict[str, ComponentProfile] = {
         iq_ma=0.055,
         r_theta_ja=180.0,
         dropout_v=0.25,
+        vin_max_v=6.0,
         pin_map={"VIN": "1", "GND": "2", "EN": "3", "NC": "4", "VOUT": "5"},
     ),
     "STM32F103": ComponentProfile(

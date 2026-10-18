@@ -178,14 +178,23 @@ def synthesize_circuit(
     proposal: Any = None,
 ) -> SynthesizedCircuit:
     """Synthesize complete component inventory and pin connections for a topology."""
-    if not isinstance(name, str):
+    if isinstance(name, dict):
+        spec = name
+        proposal = spec.get("proposal", proposal)
+        topology = spec.get("topology", topology)
+        vout = float(spec.get("vout", vout))
+        vin_attr = spec.get("vin", spec.get("vin_min", vin))
+        vin = float(vin_attr) if vin_attr is not None else vin
+        iout = float(spec.get("iout", iout))
+        name = str(spec.get("name", "regulator"))
+    elif not isinstance(name, str):
         spec = name
         proposal = getattr(spec, "proposal", proposal)
         topology = getattr(spec, "topology", topology)
-        vout = getattr(spec, "vout", vout)
+        vout = float(getattr(spec, "vout", vout))
         vin_attr = getattr(spec, "vin", getattr(spec, "vin_min", vin))
         vin = float(vin_attr) if vin_attr is not None else vin
-        iout = getattr(spec, "iout", iout)
+        iout = float(getattr(spec, "iout", iout))
         spec_name = getattr(spec, "name", "regulator")
         name = str(spec_name) if isinstance(spec_name, str) else "regulator"
 
@@ -197,11 +206,25 @@ def synthesize_circuit(
 
     # Resolve IC and profile first to use real IC Vref in feedback divider calculation
     if top == "ldo":
-        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or f"AMS1117-{vout:.1f}"
-        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-223"
+        if getattr(proposal, "primary_ic_mpn", None):
+            ic_mpn = proposal.primary_ic_mpn
+            raw_pkg = getattr(proposal, "primary_ic_package", "SOT-223")
+        elif (vin - vout) < 1.1:
+            ic_mpn = f"AP2112K-{vout:.1f}TRG1"
+            raw_pkg = "SOT-23-5"
+        else:
+            ic_mpn = f"AMS1117-{vout:.1f}"
+            raw_pkg = "SOT-223"
     elif top in ("buck", "buck_boost", "flyback"):
-        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
-        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+        if getattr(proposal, "primary_ic_mpn", None):
+            ic_mpn = proposal.primary_ic_mpn
+            raw_pkg = getattr(proposal, "primary_ic_package", "SOT-23-6")
+        elif vin > 28.0:
+            ic_mpn = "TPS54360DDAR"
+            raw_pkg = "SOIC-8"
+        else:
+            ic_mpn = "TPS54302DDCR"
+            raw_pkg = "SOT-23-6"
     elif top == "boost":
         ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "MT3608"
         raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
@@ -310,8 +333,6 @@ def synthesize_circuit(
 
     # 4. Topology-specific components
     if top == "ldo":
-        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or f"AMS1117-{vout:.1f}"
-        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-223"
         from src.emit.library_bridge import get_verified_component_geometry
         geom = get_verified_component_geometry(ic_mpn, top, raw_pkg)
         ic_pkg = geom["package"]
@@ -319,12 +340,12 @@ def synthesize_circuit(
 
         role_map = {
             "GND": "GND", "ADJ": "GND", "ADJ/GND": "GND", "VOUT": "VOUT", "OUT": "VOUT",
-            "VIN": "VIN", "IN": "VIN", "EN": "VIN", "NC": "GND"
+            "VIN": "VIN", "IN": "VIN", "EN": "VIN", "NC": ""
         }
         pin_map = geom.get("pin_map")
         if pin_map:
             u1_pins = [
-                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), ""))
                 for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
             ]
         else:
@@ -347,8 +368,6 @@ def synthesize_circuit(
         ))
 
     elif top in ("buck", "buck_boost", "flyback"):
-        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
-        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
         from src.emit.library_bridge import get_verified_component_geometry
         geom = get_verified_component_geometry(ic_mpn, top, raw_pkg)
         ic_pkg = geom["package"]
@@ -356,13 +375,13 @@ def synthesize_circuit(
 
         role_map = {
             "GND": "GND", "SW": "SW", "VIN": "VIN", "IN": "VIN", "FB": "FB", "EN": "VIN",
-            "BOOT": "BOOT", "BST": "BOOT", "COMP": "FB", "NC": "GND",
-            "SW_C": "VIN", "SW_E": "SW", "TC": "FB", "VCC": "VIN", "ISENSE": "VIN", "DRV_C": "VIN"
+            "BOOT": "BOOT", "BST": "BOOT", "COMP": "", "NC": "",
+            "SW_C": "VIN", "SW_E": "SW", "TC": "", "RT": "", "FREQ": "", "VCC": "VIN", "ISENSE": "VIN", "DRV_C": "VIN"
         }
         pin_map = geom.get("pin_map")
         if pin_map:
             u1_pins = [
-                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), ""))
                 for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
             ]
         else:
@@ -375,11 +394,12 @@ def synthesize_circuit(
                 PinConnection(pin_number="6", pin_name="BOOT", net_name="BOOT"),
             ]
 
+        sym_prefix = prof.mpn_prefix if prof else "TPS54302"
         components.append(ComponentInstance(
             ref="U1",
             value=ic_mpn,
             footprint=ic_pkg,
-            symbol_lib="Regulator_Switching:TPS54302",
+            symbol_lib=f"Regulator_Switching:{sym_prefix}",
             pins=u1_pins,
             mpn=ic_mpn,
             package=raw_pkg,
@@ -447,12 +467,12 @@ def synthesize_circuit(
         raw_pkg = geom.get("raw_package", raw_pkg)
 
         role_map = {
-            "SW": "SW", "GND": "GND", "FB": "FB", "EN": "VIN", "IN": "VIN", "VIN": "VIN", "NC": "GND"
+            "SW": "SW", "GND": "GND", "FB": "FB", "EN": "VIN", "IN": "VIN", "VIN": "VIN", "NC": ""
         }
         pin_map = geom.get("pin_map")
         if pin_map:
             u1_pins = [
-                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), "GND"))
+                PinConnection(pin_number=pnum, pin_name=role, net_name=role_map.get(role.upper(), ""))
                 for role, pnum in sorted(pin_map.items(), key=lambda x: int(x[1]) if x[1].isdigit() else str(x[1]))
             ]
         else:
@@ -462,7 +482,7 @@ def synthesize_circuit(
                 PinConnection(pin_number="3", pin_name="FB", net_name="FB"),
                 PinConnection(pin_number="4", pin_name="EN", net_name="VIN"),
                 PinConnection(pin_number="5", pin_name="IN", net_name="VIN"),
-                PinConnection(pin_number="6", pin_name="NC", net_name="GND"),
+                PinConnection(pin_number="6", pin_name="NC", net_name=""),
             ]
 
         components.append(ComponentInstance(

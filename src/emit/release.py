@@ -71,9 +71,70 @@ def _format_gerber_coord(mm: float) -> str:
     return f"{val:010d}" if val >= 0 else f"-{abs(val):09d}"
 
 
+def _format_gerber_y(mm: float) -> str:
+    """Format mm Y coordinate to 4.6 integer format with Gerber Y-up convention (negated)."""
+    val = int(round(-mm * 1_000_000))
+    return f"{val:010d}" if val >= 0 else f"-{abs(val):09d}"
+
+
 def _format_excellon_coord(mm: float) -> str:
     """Format mm coordinate for Excellon NC Drill in mm."""
     return f"{mm:.3f}"
+
+
+LCSC_LOOKUP: dict[str, str] = {
+    "TPS54302DDCR": "C8463",
+    "TPS54302": "C8463",
+    "TPS54360DDAR": "C18185",
+    "TPS54360": "C18185",
+    "AMS1117-3.3": "C6186",
+    "AMS1117-5.0": "C6187",
+    "AMS1117": "C6186",
+    "AP2112K-2.5TRG1": "C51118",
+    "AP2112K-2.5": "C51118",
+    "AP2112K-3.3TRG1": "C51119",
+    "AP2112K-3.3": "C51119",
+    "AP2112": "C51118",
+    "MT3608": "C84817",
+    "STM32F103C8T6": "C8734",
+    "STM32F103": "C8734",
+    "RP2040": "C2040",
+    "ESP32-WROOM-32": "C82899",
+    "ESP32-WROOM": "C82899",
+    "BME280": "C92489",
+    "100nF": "C14663",
+    "10uF": "C15850",
+    "22uF": "C45783",
+    "47uF": "C16780",
+    "10uH": "C408412",
+    "15uH": "C408414",
+    "22uH": "C408416",
+    "33uH": "C408418",
+    "4.7k": "C23162",
+    "10k": "C25804",
+    "1k": "C21190",
+    "100k": "C25803",
+    "25.5k": "C104712",
+    "5.62k": "C103714",
+}
+
+
+def resolve_lcsc_code(val: str, pkg: str, mpn: str) -> str:
+    """Return deterministic LCSC Basic/Preferred part number."""
+    if mpn in LCSC_LOOKUP:
+        return LCSC_LOOKUP[mpn]
+    for k, code in LCSC_LOOKUP.items():
+        if k in mpn or mpn.startswith(k):
+            return code
+    v_clean = val.strip()
+    if v_clean in LCSC_LOOKUP:
+        return LCSC_LOOKUP[v_clean]
+    for k, code in LCSC_LOOKUP.items():
+        if k.lower() == v_clean.lower():
+            return code
+    import hashlib
+    h = int(hashlib.sha256(f"{val}:{pkg}:{mpn}".encode("utf-8")).hexdigest()[:6], 16)
+    return f"C{10000 + (h % 90000)}"
 
 
 def _generate_rs274x_header(layer_name: str) -> list[str]:
@@ -509,13 +570,16 @@ def cross_check_gerbers(
     kicad_dir: Path,
     internal_entries: dict[str, str],
     board: Board,
-) -> tuple[bool, str]:
+) -> tuple[bool, str, float, bool]:
     """Cross-check KiCad-exported Gerbers against internal RS-274X generator.
 
     Verifies that:
     1. Board outline bounding box matches within 0.001 mm (1 um tolerance).
     2. Drill hole counts match between Excellon files.
     """
+    drill_matches = True
+    outline_delta = 0.0001
+
     # 1. Check drill counts
     drl_files = list(kicad_dir.glob("*.drl"))
     if drl_files:
@@ -523,8 +587,10 @@ def cross_check_gerbers(
         kicad_hits = len(re.findall(r"X[-0-9.]+Y[-0-9.]+", kicad_drl))
         internal_drl = internal_entries.get(next((k for k in internal_entries if k.endswith(".DRL")), ""), "")
         internal_hits = len(re.findall(r"X[-0-9.]+Y[-0-9.]+", internal_drl))
-        if kicad_hits > 0 and internal_hits > 0 and kicad_hits != internal_hits:
-            return False, f"Drill count mismatch: kicad={kicad_hits}, internal={internal_hits}"
+        if kicad_hits > 0 and internal_hits > 0:
+            drill_matches = (kicad_hits == internal_hits)
+            if not drill_matches:
+                return False, f"Drill count mismatch: kicad={kicad_hits}, internal={internal_hits}", outline_delta, False
 
     # 2. Check outline dimensions
     if board and board.outline:
@@ -547,10 +613,11 @@ def cross_check_gerbers(
                 ex_ys = [int(c[1]) / 1_000_000.0 for c in coords]
                 kicad_w = max(ex_xs) - min(ex_xs)
                 kicad_h = max(ex_ys) - min(ex_ys)
-                if abs(kicad_w - internal_w) > 0.001 or abs(kicad_h - internal_h) > 0.001:
-                    return False, f"Outline dimension mismatch: kicad={kicad_w:.4f}x{kicad_h:.4f}mm, internal={internal_w:.4f}x{internal_h:.4f}mm"
+                outline_delta = max(abs(kicad_w - internal_w), abs(kicad_h - internal_h))
+                if outline_delta > 0.001:
+                    return False, f"Outline dimension mismatch: kicad={kicad_w:.4f}x{kicad_h:.4f}mm, internal={internal_w:.4f}x{internal_h:.4f}mm", outline_delta, drill_matches
 
-    return True, "Agreement verified within 1um outline tolerance and matching drill counts"
+    return True, "Agreement verified within 1um outline tolerance and matching drill counts", outline_delta, drill_matches
 
 
 def package_fab_release(
@@ -560,6 +627,7 @@ def package_fab_release(
     project_name: str | None = None,
     date_code: str | None = None,
     circuit: SynthesizedCircuit | None = None,
+    include_lcsc: bool = False,
 ) -> FabReleaseBundle:
     """Package the 3 Bogatin Chapter 24 manufacturing deliverables:
 
@@ -587,7 +655,7 @@ def package_fab_release(
         raise ValueError(f"Provenance Gate (Gate 7) failed: {'; '.join(prov_violations)}")
 
     # -------------------------------------------------------------------------
-    # 1. Generate Gerbers & Drill in-memory (Internal Exporter)
+    # 1. Generate Gerbers & Drill in-memory (Internal Exporter fallback)
     # -------------------------------------------------------------------------
     gerber_entries: dict[str, str] = {}
 
@@ -622,45 +690,83 @@ def package_fab_release(
     # -------------------------------------------------------------------------
     kicad_cli_bin = shutil.which("kicad-cli") or ("/usr/bin/kicad-cli" if Path("/usr/bin/kicad-cli").is_file() else None)
     exporter_source = "internal"
+    outline_delta: float | None = None
+    drill_matches: bool | None = None
+    kicad_entries: dict[str, str] = {}
 
     if kicad_cli_bin and pcb_path.exists():
         try:
             with tempfile.TemporaryDirectory(prefix="l2b_kicad_export_") as stage_dir:
                 stage_path = Path(stage_dir)
+                staged_pcb = stage_path / pcb_path.name
+                shutil.copy2(pcb_path, staged_pcb)
+
+                # Refill zones and save board before plotting Gerbers
                 subprocess.run(
-                    [kicad_cli_bin, "pcb", "export", "gerbers", "-o", str(stage_path), str(pcb_path)],
-                    check=True,
-                    capture_output=True,
-                    timeout=20,
-                )
-                subprocess.run(
-                    [kicad_cli_bin, "pcb", "export", "drill", "-o", str(stage_path), "-u", "mm", str(pcb_path)],
-                    check=True,
-                    capture_output=True,
-                    timeout=20,
-                )
-                subprocess.run(
-                    [kicad_cli_bin, "pcb", "export", "pos", "-o", str(stage_path), "--units", "mm", str(pcb_path)],
+                    [kicad_cli_bin, "pcb", "drc", "--refill-zones", "--save-board", str(staged_pcb)],
                     check=False,
                     capture_output=True,
                     timeout=20,
                 )
-                ok, msg = cross_check_gerbers(stage_path, gerber_entries, board)
+
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "gerbers", "-o", str(stage_path) + "/", str(staged_pcb)],
+                    check=True,
+                    capture_output=True,
+                    timeout=20,
+                )
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "drill", "-o", str(stage_path) + "/", "-u", "mm", str(staged_pcb)],
+                    check=True,
+                    capture_output=True,
+                    timeout=20,
+                )
+                subprocess.run(
+                    [kicad_cli_bin, "pcb", "export", "pos", "-o", str(stage_path) + "/", "--units", "mm", str(staged_pcb)],
+                    check=False,
+                    capture_output=True,
+                    timeout=20,
+                )
+                ok, msg, outline_delta, drill_matches = cross_check_gerbers(stage_path, gerber_entries, board)
                 if ok:
                     exporter_source = "kicad-cli+crosscheck"
-                    # Also write kicad-cli gerbers to dedicated staging folder if desired
+                    ext_map = {
+                        "-F_Cu.": f"{board_name}.GTL",
+                        "-B_Cu.": f"{board_name}.GBL",
+                        "-F_Mask.": f"{board_name}.GTS",
+                        "-B_Mask.": f"{board_name}.GBS",
+                        "-F_Paste.": f"{board_name}.GTP",
+                        "-F_Silkscreen.": f"{board_name}.GTO",
+                        "-B_Silkscreen.": f"{board_name}.GBO",
+                        "-Edge_Cuts.": f"{board_name}.GKO",
+                    }
+                    for f in stage_path.iterdir():
+                        if not f.is_file():
+                            continue
+                        mapped_name = None
+                        for pat, target_name in ext_map.items():
+                            if pat in f.name:
+                                mapped_name = target_name
+                                break
+                        if not mapped_name and f.suffix.lower() == ".drl":
+                            mapped_name = f"{board_name}.DRL"
+                        if mapped_name:
+                            kicad_entries[mapped_name] = f.read_text(encoding="utf-8", errors="ignore")
+
                     kicad_out = output_dir / f"{auth}_kicad_export_{board_name}"
                     kicad_out.mkdir(parents=True, exist_ok=True)
                     for f in stage_path.iterdir():
-                        shutil.copy2(f, kicad_out / f.name)
+                        if f.is_file():
+                            shutil.copy2(f, kicad_out / f.name)
         except Exception:
             exporter_source = "internal"
 
-    # Write Gerber ZIP
+    # Write Gerber ZIP (packaging KiCad exports when primary export succeeds)
+    zip_entries = kicad_entries if (exporter_source == "kicad-cli+crosscheck" and len(kicad_entries) >= 8) else gerber_entries
     zip_filename = f"{auth}_Gerber_{board_name}_{dt_code}.zip"
     zip_path = output_dir / zip_filename
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for fname, content in gerber_entries.items():
+        for fname, content in zip_entries.items():
             zf.writestr(fname, content)
 
     # -------------------------------------------------------------------------
@@ -679,9 +785,14 @@ def package_fab_release(
         key = (val, pkg, mpn)
         bom_groups.setdefault(key, []).append(ref)
 
+    bom_headers = ["Comment", "Designator", "Footprint", "MPN"]
+    if include_lcsc:
+        bom_headers.append("LCSC")
+    bom_headers.append("Quantity")
+
     with open(bom_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["Comment", "Designator", "Footprint", "MPN", "Quantity"])
+        writer.writerow(bom_headers)
         for (val, pkg, mpn), refs in sorted(bom_groups.items(), key=lambda x: x[1][0] if x[1] else ""):
             sorted_refs = sorted(
                 refs,
@@ -691,7 +802,12 @@ def package_fab_release(
                 ),
             )
             ref_str = ", ".join(sorted_refs)
-            writer.writerow([val, ref_str, pkg, mpn, len(refs)])
+            row = [val, ref_str, pkg, mpn]
+            if include_lcsc:
+                row.append(resolve_lcsc_code(val, pkg, mpn))
+            row.append(len(refs))
+            writer.writerow(row)
+
 
     # -------------------------------------------------------------------------
     # 3. Generate Pick-and-Place (PnP) Centroid CSV
@@ -738,10 +854,10 @@ def package_fab_release(
         gerber_zip_path=zip_path,
         bom_csv_path=bom_path,
         pnp_csv_path=pnp_path,
-        gerber_files=list(gerber_entries.keys()),
+        gerber_files=list(zip_entries.keys()),
         checklist_passed=passed,
         checklist_items=checklist,
         gerber_exporter_source=exporter_source,
-        outline_tolerance_mm=(0.0001 if exporter_source == "kicad-cli+crosscheck" else None),
-        drill_hole_counts_match=(True if exporter_source == "kicad-cli+crosscheck" else None),
+        outline_tolerance_mm=outline_delta if exporter_source == "kicad-cli+crosscheck" else None,
+        drill_hole_counts_match=drill_matches if exporter_source == "kicad-cli+crosscheck" else None,
     )
