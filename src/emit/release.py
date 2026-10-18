@@ -41,6 +41,8 @@ class FabReleaseBundle:
     outline_tolerance_mm: float | None = None
     drill_hole_counts_match: bool | None = None
     unverified_lcsc_rows: list[str] = field(default_factory=list)
+    fab_reimport_passed: bool | None = None
+    fab_reimport_details: dict[str, Any] = field(default_factory=dict)
 
 
 def _sanitize_name(name: str) -> str:
@@ -627,6 +629,98 @@ def cross_check_gerbers(
     return True, "Agreement verified within 1um outline tolerance and matching drill counts", outline_delta, drill_matches
 
 
+def validate_gerber_reimport(
+    gerber_zip_path: Path | str,
+    pcb_path: Path | str,
+    mirror_y: bool = False,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Parse shipped Gerber ZIP (GTL/GBL/DRL) back and cross-check against .kicad_pcb.
+
+    Verifies:
+    1. Drill counts between Excellon DRL and .kicad_pcb drill hits (pads + vias).
+    2. B.Cu copper presence matches between GBL and .kicad_pcb.
+    3. Pad centroids in GTL match .kicad_pcb pad coordinates under the Gerber Y-up convention (y_gerber = -y_pcb).
+    """
+    z_path = Path(gerber_zip_path)
+    p_path = Path(pcb_path)
+    if not z_path.is_file():
+        return False, f"Gerber ZIP not found: {z_path}", {}
+    if not p_path.is_file():
+        return False, f"PCB file not found: {p_path}", {}
+
+    details: dict[str, Any] = {}
+    with zipfile.ZipFile(z_path, "r") as zf:
+        names = zf.namelist()
+        gtl_name = next((n for n in names if n.upper().endswith(".GTL")), None)
+        gbl_name = next((n for n in names if n.upper().endswith(".GBL")), None)
+        drl_name = next((n for n in names if n.upper().endswith(".DRL") or n.upper().endswith(".TXT")), None)
+
+        if not gtl_name or not gbl_name or not drl_name:
+            return False, f"Incomplete Gerber set in {z_path.name}: GTL={gtl_name}, GBL={gbl_name}, DRL={drl_name}", {}
+
+        gtl_text = zf.read(gtl_name).decode("utf-8", errors="ignore")
+        gbl_text = zf.read(gbl_name).decode("utf-8", errors="ignore")
+        drl_text = zf.read(drl_name).decode("utf-8", errors="ignore")
+
+    pcb_text = p_path.read_text(encoding="utf-8", errors="ignore")
+
+    # 1. Drill count cross-check
+    drl_hits = re.findall(r"X[-0-9.]+Y[-0-9.]+", drl_text)
+    pcb_drills = len(re.findall(r"\(drill\s+[-0-9.]+", pcb_text))
+    details["drill_count_gerber"] = len(drl_hits)
+    details["drill_count_pcb"] = pcb_drills
+    if len(drl_hits) != pcb_drills:
+        return False, f"Drill count mismatch: DRL has {len(drl_hits)} hits but PCB has {pcb_drills} drill holes", details
+
+    # 2. B.Cu copper presence check
+    pcb_has_bcu = ('layer "B.Cu"' in pcb_text or 'layers "*.Cu"' in pcb_text or 'layers "F.Cu" "B.Cu"' in pcb_text)
+    gbl_has_copper = (len(re.findall(r"D0?[123]\*", gbl_text)) > 0 or "G36*" in gbl_text)
+    details["bcu_present_pcb"] = pcb_has_bcu
+    details["bcu_present_gerber"] = gbl_has_copper
+    if pcb_has_bcu != gbl_has_copper:
+        return False, f"B.Cu copper presence mismatch: pcb={pcb_has_bcu} vs gerber={gbl_has_copper}", details
+
+    # 3. Pad centroid comparison with Gerber Y-up convention (y_gerber = -y_pcb)
+    m_fmt = re.search(r"%FSLAX(\d)(\d)Y(\d)(\d)\*%", gtl_text)
+    scale_x = 10 ** (-int(m_fmt.group(2))) if m_fmt else 1e-6
+    scale_y = 10 ** (-int(m_fmt.group(4))) if m_fmt else 1e-6
+
+    flashes: list[tuple[float, float]] = []
+    for m in re.finditer(r"X([-+]?\d+)Y([-+]?\d+)D0?3\*", gtl_text):
+        flashes.append((int(m.group(1)) * scale_x, int(m.group(2)) * scale_y))
+
+    c = read_file(p_path)
+    if not c.board or not c.board.footprints:
+        return False, f"No footprints found in PCB {p_path}", details
+
+    total_pads = 0
+    matched_pads = 0
+    for fp in c.board.footprints:
+        fx = fp.position.x
+        fy = fp.position.y
+        frot = getattr(fp.position, "rotation", 0.0) or 0.0
+        rad = math.radians(frot)
+        for pad in fp.pads:
+            if any("F.Cu" in str(l) or "*.Cu" in str(l) for l in pad.layers):
+                total_pads += 1
+                px = pad.position.x
+                py = pad.position.y
+                wx = fx + px * math.cos(rad) - py * math.sin(rad)
+                wy = fy + px * math.sin(rad) + py * math.cos(rad)
+                # Convention: y_gerber = -y_pcb (or +y_pcb if mirror_y mutant is active)
+                exp_gx = wx
+                exp_gy = wy if mirror_y else -wy
+                if any(math.hypot(exp_gx - fgx, exp_gy - fgy) < 0.05 for fgx, fgy in flashes):
+                    matched_pads += 1
+
+    details["pads_total"] = total_pads
+    details["pads_matched"] = matched_pads
+    if total_pads > 0 and matched_pads < total_pads:
+        return False, f"Pad centroid mismatch: matched {matched_pads}/{total_pads} pads (convention: {'mirrored Y' if mirror_y else 'y_gerber = -y_pcb'})", details
+
+    return True, f"Fab re-import verified: {matched_pads}/{total_pads} pad centroids, {len(drl_hits)} drills, and B.Cu presence all match", details
+
+
 def package_fab_release(
     pcb_path: Path,
     output_dir: Path,
@@ -864,6 +958,12 @@ def package_fab_release(
         if unverified_lcsc_rows:
             passed = False
 
+    # 5. Fab Re-import Cross-check
+    reimport_ok, reimport_msg, reimport_details = validate_gerber_reimport(zip_path, pcb_path)
+    checklist["gerber_reimport_crosscheck"] = reimport_ok
+    if not reimport_ok:
+        passed = False
+
     return FabReleaseBundle(
         project_name=board_name,
         author=auth,
@@ -878,4 +978,6 @@ def package_fab_release(
         outline_tolerance_mm=outline_delta if (exporter_source == "kicad-cli+crosscheck" and outline_delta is not None) else None,
         drill_hole_counts_match=drill_matches if (exporter_source == "kicad-cli+crosscheck" and drill_matches is not None) else None,
         unverified_lcsc_rows=unverified_lcsc_rows,
+        fab_reimport_passed=reimport_ok,
+        fab_reimport_details=reimport_details,
     )

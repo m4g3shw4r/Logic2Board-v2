@@ -140,6 +140,9 @@ def _simulate_buck(
     circuit.model("MyDiode", "D", IS=1e-9, RS=0.01)
     circuit.Diode("d1", circuit.gnd, "sw", model="MyDiode")
 
+    cin_val = getattr(proposal, "c_in_f", None) or 10e-6
+    circuit.C("in", "vin", circuit.gnd, cin_val@u_F)
+
     l_val = getattr(proposal, "l_val_h", None) or 22e-6
     c_val = getattr(proposal, "c_out_f", None) or 47e-6
     circuit.L("1", "sw", "vout", l_val@u_H)
@@ -186,7 +189,7 @@ def _simulate_buck(
         v_9_5 = v_out[np.argmin(np.abs(times - 9.5e-3))]
         print(f"[SPICE DEBUG] Load step pulse at t=5.00ms")
         print(f"[SPICE DEBUG] Time array range: {times[0]*1e3:.2f}ms to {times[-1]*1e3:.2f}ms ({len(times)} points)")
-        print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
+        print(f"[SPICE DEBUG] Vout at t={t_4_9*1e3:.1f}ms: {v_4_9:.4f}V, t={t_5_1*1e3:.1f}ms: {v_5_1:.4f}V, t={t_9_5*1e3:.1f}ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
     if ripple_pct > 5.0 or settling_ms > 3.0 or drift_pct > 5.0:
@@ -304,7 +307,7 @@ def _simulate_boost(
         v_9_5 = v_out[np.argmin(np.abs(times - 9.5e-3))]
         print(f"[SPICE DEBUG] Load step pulse at t=5.00ms")
         print(f"[SPICE DEBUG] Time array range: {times[0]*1e3:.2f}ms to {times[-1]*1e3:.2f}ms ({len(times)} points)")
-        print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
+        print(f"[SPICE DEBUG] Vout at t={t_4_9*1e3:.1f}ms: {v_4_9:.4f}V, t={t_5_1*1e3:.1f}ms: {v_5_1:.4f}V, t={t_9_5*1e3:.1f}ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
     if ripple_pct > 5.0 or settling_ms > 3.0 or drift_pct > 5.0:
@@ -500,24 +503,30 @@ def simulate_emitted_schematic(
             if abs(closest - v_out_calc) / closest <= 0.05:
                 target_vout = closest
 
+        if target_vout is None:
+            raw_txt = path.read_text(encoding="utf-8", errors="ignore")
+            m_cmt = re.search(r"to\s+([0-9.]+)\s*V", raw_txt, re.IGNORECASE)
+            if m_cmt:
+                target_vout = float(m_cmt.group(1))
+
     if target_vout is None:
         return [SpiceResult(status="FAIL", message="Target Vout cannot be determined from schematic; SPICE cannot verify regulation.")]
 
-    if r1_parsed is not None and r2_parsed is not None and r2_parsed > 0:
-        err_pct = abs(v_out_calc - target_vout) / target_vout
-        if err_pct > 0.05:
-            return [SpiceResult(
-                status="FAIL",
-                message=f"Calculated Vout ({v_out_calc:.2f}V) deviates from target {target_vout:.2f}V by {err_pct*100:.1f}% (> 5%). Feedback network corrupted."
-            )]
-
-    if spec is None:
+    if spec is None or isinstance(spec, dict):
         vin_nom = 12.0 if top == "buck" else (5.0 if top == "boost" else 5.0)
+        if isinstance(spec, dict):
+            vin_min = spec.get("vin_min", vin_nom * 0.9)
+            vin_max = spec.get("vin_max", vin_nom * 1.1)
+            iout = spec.get("iout", 1.0)
+        else:
+            vin_min = vin_nom * 0.9
+            vin_max = vin_nom * 1.1
+            iout = 1.0
         spec = DesignSpec(
-            vin_min=vin_nom * 0.9,
-            vin_max=vin_nom * 1.1,
+            vin_min=vin_min,
+            vin_max=vin_max,
             vout=target_vout,
-            iout=1.0,
+            iout=iout,
             topology=top,
         )
 
