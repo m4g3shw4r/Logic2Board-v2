@@ -40,6 +40,7 @@ class FabReleaseBundle:
     gerber_exporter_source: str = "internal"
     outline_tolerance_mm: float | None = None
     drill_hole_counts_match: bool | None = None
+    unverified_lcsc_rows: list[str] = field(default_factory=list)
 
 
 def _sanitize_name(name: str) -> str:
@@ -82,59 +83,64 @@ def _format_excellon_coord(mm: float) -> str:
     return f"{mm:.3f}"
 
 
-LCSC_LOOKUP: dict[str, str] = {
-    "TPS54302DDCR": "C8463",
-    "TPS54302": "C8463",
-    "TPS54360DDAR": "C18185",
-    "TPS54360": "C18185",
-    "AMS1117-3.3": "C6186",
-    "AMS1117-5.0": "C6187",
-    "AMS1117": "C6186",
-    "AP2112K-2.5TRG1": "C51118",
-    "AP2112K-2.5": "C51118",
-    "AP2112K-3.3TRG1": "C51119",
-    "AP2112K-3.3": "C51119",
-    "AP2112": "C51118",
-    "MT3608": "C84817",
-    "STM32F103C8T6": "C8734",
-    "STM32F103": "C8734",
-    "RP2040": "C2040",
-    "ESP32-WROOM-32": "C82899",
-    "ESP32-WROOM": "C82899",
-    "BME280": "C92489",
-    "100nF": "C14663",
-    "10uF": "C15850",
-    "22uF": "C45783",
-    "47uF": "C16780",
-    "10uH": "C408412",
-    "15uH": "C408414",
-    "22uH": "C408416",
-    "33uH": "C408418",
-    "4.7k": "C23162",
-    "10k": "C25804",
-    "1k": "C21190",
-    "100k": "C25803",
-    "25.5k": "C104712",
-    "5.62k": "C103714",
-}
+def load_verified_lcsc_table(path: Path | str | None = None) -> dict[str, dict[str, Any]]:
+    """Load verified LCSC provenance data from YAML."""
+    if path is None:
+        path = Path(__file__).resolve().parent.parent.parent / "data" / "lcsc_verified.yaml"
+    else:
+        path = Path(path)
+    if not path.is_file():
+        return {}
+    import yaml
+    with open(path, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or []
+    table: dict[str, dict[str, Any]] = {}
+    if isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and "key" in item:
+                table[str(item["key"])] = item
+    elif isinstance(data, dict):
+        if "entries" in data and isinstance(data["entries"], list):
+            for item in data["entries"]:
+                if isinstance(item, dict) and "key" in item:
+                    table[str(item["key"])] = item
+        else:
+            for k, v in data.items():
+                if isinstance(v, dict):
+                    table[str(k)] = v
+                elif isinstance(v, str):
+                    table[str(k)] = {"key": str(k), "lcsc_code": v}
+    return table
 
 
-def resolve_lcsc_code(val: str, pkg: str, mpn: str) -> str:
-    """Return deterministic LCSC Basic/Preferred part number."""
-    if mpn in LCSC_LOOKUP:
-        return LCSC_LOOKUP[mpn]
-    for k, code in LCSC_LOOKUP.items():
-        if k in mpn or mpn.startswith(k):
-            return code
+def resolve_lcsc_code(val: str, pkg: str, mpn: str, table: dict[str, dict[str, Any]] | None = None) -> str:
+    """Return verified LCSC part number or 'UNVERIFIED' if no verified entry exists."""
+    if table is None:
+        table = load_verified_lcsc_table()
+
+    # 1. Match by MPN first
+    if mpn and mpn in table:
+        return table[mpn]["lcsc_code"]
+    for k, entry in table.items():
+        if mpn and (k == mpn or mpn.startswith(k)):
+            return entry["lcsc_code"]
+
+    # 2. Match by key combining val and pkg
     v_clean = val.strip()
-    if v_clean in LCSC_LOOKUP:
-        return LCSC_LOOKUP[v_clean]
-    for k, code in LCSC_LOOKUP.items():
+    p_clean = pkg.strip()
+    val_pkg = f"{v_clean}_{p_clean}"
+    if val_pkg in table:
+        return table[val_pkg]["lcsc_code"]
+
+    # 3. Match by value
+    if v_clean in table:
+        return table[v_clean]["lcsc_code"]
+    for k, entry in table.items():
         if k.lower() == v_clean.lower():
-            return code
-    import hashlib
-    h = int(hashlib.sha256(f"{val}:{pkg}:{mpn}".encode("utf-8")).hexdigest()[:6], 16)
-    return f"C{10000 + (h % 90000)}"
+            return entry["lcsc_code"]
+
+    # No generated/fallback codes allowed: return UNVERIFIED
+    return "UNVERIFIED"
 
 
 def _generate_rs274x_header(layer_name: str) -> list[str]:
@@ -790,6 +796,9 @@ def package_fab_release(
         bom_headers.append("LCSC")
     bom_headers.append("Quantity")
 
+    unverified_lcsc_rows: list[str] = []
+    lcsc_table = load_verified_lcsc_table() if include_lcsc else {}
+
     with open(bom_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(bom_headers)
@@ -804,7 +813,10 @@ def package_fab_release(
             ref_str = ", ".join(sorted_refs)
             row = [val, ref_str, pkg, mpn]
             if include_lcsc:
-                row.append(resolve_lcsc_code(val, pkg, mpn))
+                lcsc_code = resolve_lcsc_code(val, pkg, mpn, table=lcsc_table)
+                row.append(lcsc_code)
+                if lcsc_code == "UNVERIFIED":
+                    unverified_lcsc_rows.append(f"{ref_str}: val='{val}' mpn='{mpn}' pkg='{pkg}'")
             row.append(len(refs))
             writer.writerow(row)
 
@@ -846,6 +858,10 @@ def package_fab_release(
         author=auth,
         project_name=board_name,
     )
+    if include_lcsc:
+        checklist["all_lcsc_parts_verified"] = (len(unverified_lcsc_rows) == 0)
+        if unverified_lcsc_rows:
+            passed = False
 
     return FabReleaseBundle(
         project_name=board_name,
@@ -860,4 +876,5 @@ def package_fab_release(
         gerber_exporter_source=exporter_source,
         outline_tolerance_mm=outline_delta if exporter_source == "kicad-cli+crosscheck" else None,
         drill_hole_counts_match=drill_matches if exporter_source == "kicad-cli+crosscheck" else None,
+        unverified_lcsc_rows=unverified_lcsc_rows,
     )

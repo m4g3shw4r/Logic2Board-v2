@@ -7,7 +7,8 @@ __pycache__/
 skidl_REPL.erc
 *.erc
 *.db
-data/
+data/*
+!data/lcsc_verified.yaml
 # Books directory: ignore content, track metadata
 
 

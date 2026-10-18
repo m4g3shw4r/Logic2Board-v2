@@ -1,0 +1,215 @@
+- key: TPS54302DDCR
+  lcsc_code: C311983
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C311983.html
+  stock_note: '71815 in stock; MPN: TPS54302DDCR'
+- key: TPS54302
+  lcsc_code: C311983
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C311983.html
+  stock_note: '71815 in stock; MPN: TPS54302DDCR'
+- key: TPS54360DDAR
+  lcsc_code: C44377
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C44377.html
+  stock_note: '60637 in stock; MPN: TPS54360DDAR'
+- key: TPS54360
+  lcsc_code: C44377
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C44377.html
+  stock_note: '60637 in stock; MPN: TPS54360DDAR'
+- key: AMS1117-3.3
+  lcsc_code: C6186
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C6186.html
+  stock_note: '621850 in stock; MPN: AMS1117-3.3'
+- key: AMS1117
+  lcsc_code: C6186
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C6186.html
+  stock_note: '621850 in stock; MPN: AMS1117-3.3'
+- key: AP2112K-3.3TRG1
+  lcsc_code: C22365427
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C22365427.html
+  stock_note: '41395 in stock; MPN: AP2112K-3.3TRG1(MS)'
+- key: AP2112K-3.3
+  lcsc_code: C22365427
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C22365427.html
+  stock_note: '41395 in stock; MPN: AP2112K-3.3TRG1(MS)'
+- key: MT3608
+  lcsc_code: C84817
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C84817.html
+  stock_note: '99613 in stock; MPN: MT3608'
+- key: STM32F103C8T6
+  lcsc_code: C8734
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C8734.html
+  stock_note: '39679 in stock; MPN: STM32F103C8T6'
+- key: STM32F103
+  lcsc_code: C8734
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C8734.html
+  stock_note: '39679 in stock; MPN: STM32F103C8T6'
+- key: RP2040
+  lcsc_code: C2040
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C2040.html
+  stock_note: '45379 in stock; MPN: RP2040'
+- key: ESP32-WROOM-32E
+  lcsc_code: C701341
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C701341.html
+  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
+- key: ESP32-WROOM-32
+  lcsc_code: C701341
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C701341.html
+  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
+- key: ESP32-WROOM
+  lcsc_code: C701341
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C701341.html
+  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
+- key: BME280
+  lcsc_code: C92489
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C92489.html
+  stock_note: '4048 in stock; MPN: BME280'
+- key: 100nF
+  lcsc_code: C1591
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1591.html
+  stock_note: '612800 in stock; MPN: CL10B104KB8NNNC'
+- key: 100nF_0603
+  lcsc_code: C1591
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1591.html
+  stock_note: '612800 in stock; MPN: CL10B104KB8NNNC'
+- key: 1uF
+  lcsc_code: C1592
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1592.html
+  stock_note: '2301000 in stock; MPN: CL10A105KO8NNNC'
+- key: 1uF_0603
+  lcsc_code: C1592
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1592.html
+  stock_note: '2301000 in stock; MPN: CL10A105KO8NNNC'
+- key: 10uF
+  lcsc_code: C1713
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1713.html
+  stock_note: '594120 in stock; MPN: CL21A106KOQNNNE'
+- key: 10uF_0805
+  lcsc_code: C1713
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C1713.html
+  stock_note: '594120 in stock; MPN: CL21A106KOQNNNE'
+- key: 22uF
+  lcsc_code: C45783
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C45783.html
+  stock_note: '267320 in stock; MPN: CL21A226MAQNNNE'
+- key: 22uF_0805
+  lcsc_code: C45783
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C45783.html
+  stock_note: '267320 in stock; MPN: CL21A226MAQNNNE'
+- key: 47uF
+  lcsc_code: C16780
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C16780.html
+  stock_note: '817000 in stock; MPN: CL21A476MQYNNNE'
+- key: 47uF_0805
+  lcsc_code: C16780
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C16780.html
+  stock_note: '817000 in stock; MPN: CL21A476MQYNNNE'
+- key: 4.7k
+  lcsc_code: C23162
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C23162.html
+  stock_note: '6554700 in stock; MPN: 0603WAF4701T5E'
+- key: 4.7k_0603
+  lcsc_code: C23162
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C23162.html
+  stock_note: '6554700 in stock; MPN: 0603WAF4701T5E'
+- key: 10k
+  lcsc_code: C25804
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C25804.html
+  stock_note: '1282700 in stock; MPN: 0603WAF1002T5E'
+- key: 10k_0603
+  lcsc_code: C25804
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C25804.html
+  stock_note: '1282700 in stock; MPN: 0603WAF1002T5E'
+- key: 1k
+  lcsc_code: C21190
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C21190.html
+  stock_note: '0 in stock; MPN: 0603WAF1001T5E'
+- key: 1k_0603
+  lcsc_code: C21190
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C21190.html
+  stock_note: '0 in stock; MPN: 0603WAF1001T5E'
+- key: 100k
+  lcsc_code: C25803
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C25803.html
+  stock_note: '10630600 in stock; MPN: 0603WAF1003T5E'
+- key: 100k_0603
+  lcsc_code: C25803
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C25803.html
+  stock_note: '10630600 in stock; MPN: 0603WAF1003T5E'
+- key: 25.5k
+  lcsc_code: C22920
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C22920.html
+  stock_note: '31900 in stock; MPN: 0603WAF2552T5E'
+- key: 25.5k_0603
+  lcsc_code: C22920
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C22920.html
+  stock_note: '31900 in stock; MPN: 0603WAF2552T5E'
+- key: 5.62k
+  lcsc_code: C23188
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C23188.html
+  stock_note: '23100 in stock; MPN: 0603WAF5621T5E'
+- key: 5.62k_0603
+  lcsc_code: C23188
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C23188.html
+  stock_note: '23100 in stock; MPN: 0603WAF5621T5E'
+- key: 10uH
+  lcsc_code: C5189958
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C5189958.html
+  stock_note: '54465 in stock; MPN: CYA0630-10UH'
+- key: 15uH
+  lcsc_code: C5189959
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C5189959.html
+  stock_note: '29875 in stock; MPN: CYA0630-15UH'
+- key: 22uH
+  lcsc_code: C6364792
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C6364792.html
+  stock_note: '120360 in stock; MPN: ANR3015T220M'
+- key: 33uH
+  lcsc_code: C2976970
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C2976970.html
+  stock_note: '11181 in stock; MPN: SMMS1770-330M'
+- key: 6.8uH
+  lcsc_code: C5349706
+  verified_on: '2026-10-18'
+  source_url: https://www.lcsc.com/product-detail/C5349706.html
+  stock_note: '13940 in stock; MPN: APH0630T6R8M'
