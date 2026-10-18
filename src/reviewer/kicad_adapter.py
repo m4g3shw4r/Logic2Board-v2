@@ -260,6 +260,16 @@ def board_from_kicad(path: Path | str) -> Board:
     board = board_from_ir(circuit.board)
     if not board.texts:
         _extract_silkscreen(path, board)
+    p = Path(path)
+    if p.is_file():
+        try:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            import re
+            m = re.search(r'target_vout_v=([0-9.]+)', txt)
+            if m:
+                board.target_vout_v = float(m.group(1))
+        except Exception:
+            pass
     return board
 
 

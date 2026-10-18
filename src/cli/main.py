@@ -34,6 +34,7 @@ from src.routing.trace_geometry import (
 )
 from src.sourcing.aggregator import PartAggregator
 from src.sourcing.aggregator import fetch_and_convert_part as fetch_convert_engine
+from src.sourcing.base import SourcingError
 from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
@@ -530,13 +531,16 @@ def cmd_bom(args):
             strict=args.strict,
             library_root=lib_root
         )
+    except SourcingError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
     except Exception as e:
         print(f"Error parsing board: {e}", file=sys.stderr)
         sys.exit(2)
         
     if args.strict and report.missing:
         print(f"Error: missing MPN for {', '.join(report.missing)}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
         
     fmt = args.format
     if fmt == "json":

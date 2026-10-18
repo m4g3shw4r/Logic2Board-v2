@@ -51,3 +51,18 @@ def install() -> None:
 
     t = threading.Thread(target=pump, daemon=True)
     t.start()
+
+    import atexit
+    import sys
+
+    def cleanup() -> None:
+        try:
+            sys.stderr.flush()
+            os.close(2)
+            t.join(timeout=0.5)
+            os.close(r)
+            os.close(real_stderr)
+        except Exception:
+            pass
+
+    atexit.register(cleanup)

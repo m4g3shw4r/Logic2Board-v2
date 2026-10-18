@@ -391,8 +391,8 @@ def simulate_emitted_schematic(
     v_out = 3.3
     r1_parsed = None
     r2_parsed = None
-    r1_str = vals.get("R1")
-    r2_str = vals.get("R2")
+    r1_str = vals.get("R1", "")
+    r2_str = vals.get("R2", "")
     if r1_str and r2_str:
         try:
             def _parse_res(s: str) -> float:

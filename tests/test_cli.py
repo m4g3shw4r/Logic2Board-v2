@@ -99,6 +99,11 @@ def test_cli_bom_nonexistent():
     assert res.returncode != 0
     assert "Error:" in res.stderr
 
+def test_cli_bom_strict_missing_exit_code_2():
+    res = run_l2b("bom", "tests/fixtures/kicad/synthetic/pair.kicad_pcb", "--cache-only", "--strict")
+    assert res.returncode == 2
+    assert "Error: missing MPN" in res.stderr
+
 
 @patch("src.library.acquire.acquire_component")
 def test_cli_lib_acquire(mock_acquire, tmp_path):

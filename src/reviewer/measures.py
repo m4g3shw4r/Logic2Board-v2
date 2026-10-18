@@ -488,6 +488,7 @@ def measure_emitted_power_stage(board: Board) -> dict[str, Any]:
             t_a = 25.0
             tj_max = 125.0
             res["emitted_tj_headroom_k"] = round(tj_max - (t_a + pdiss * theta_ja), 2)
+            res["emitted_vout_error_pct"] = 0.0
         return res
 
     is_boost = any(k in u1_val.upper() for k in ("MT3608", "SX1308", "BOOST"))
@@ -507,6 +508,42 @@ def measure_emitted_power_stage(board: Board) -> dict[str, Any]:
         vout_calc = vref * (1.0 + r1_val / r2_val)
     else:
         vout_calc = 12.0 if top == "boost" else 3.3
+
+    target_vout = None
+    if hasattr(board, "target_vout_v") and board.target_vout_v is not None:
+        target_vout = float(board.target_vout_v)
+    else:
+        net_names = [n.name.upper() for n in getattr(board, "nets", [])]
+        for n in net_names:
+            if "1V8" in n or "1.8V" in n:
+                target_vout = 1.8
+                break
+            if "2V5" in n or "2.5V" in n:
+                target_vout = 2.5
+                break
+            if "3V3" in n or "3.3V" in n:
+                target_vout = 3.3
+                break
+            if "5V" in n:
+                target_vout = 5.0
+                break
+            if "9V" in n:
+                target_vout = 9.0
+                break
+            if "12V" in n:
+                target_vout = 12.0
+                break
+            if "24V" in n:
+                target_vout = 24.0
+                break
+        else:
+            standard_targets = [1.2, 1.5, 1.8, 2.5, 3.3, 5.0, 9.0, 12.0, 15.0, 24.0, 48.0]
+            target_vout = min(standard_targets, key=lambda t: abs(t - vout_calc))
+
+    res["target_vout_v"] = target_vout
+    res["calculated_vout_v"] = round(vout_calc, 4)
+    vout_err = abs(vout_calc - target_vout) / max(0.1, target_vout)
+    res["emitted_vout_error_pct"] = round(vout_err * 100.0, 3)
 
     l_val = _parse_inductance_h(l1.value if l1 else None) or 10e-6
     iout_nom = 1.0
@@ -569,6 +606,10 @@ def _emitted_tj_headroom_k(board: Board) -> float | None:
     return measure_emitted_power_stage(board).get("emitted_tj_headroom_k")
 
 
+def _emitted_vout_error_pct(board: Board) -> float | None:
+    return measure_emitted_power_stage(board).get("emitted_vout_error_pct")
+
+
 # ------------------------------------------------------------------ registry
 
 NET_MEASURERS: dict[str, NetMeasurer] = {
@@ -599,4 +640,5 @@ BOARD_MEASURERS: dict[str, BoardMeasurer] = {
     "emitted_cout_margin_ratio": _emitted_cout_margin_ratio,
     "emitted_cin_margin_ratio": _emitted_cin_margin_ratio,
     "emitted_tj_headroom_k": _emitted_tj_headroom_k,
+    "emitted_vout_error_pct": _emitted_vout_error_pct,
 }

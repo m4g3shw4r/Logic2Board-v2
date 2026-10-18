@@ -6,7 +6,7 @@ from .pareto import generate_pareto_frontier
 from .adversarial import review_proposal
 from .rules import extract_and_check_rules, extract_rules_for_proposal
 from .simulate import verify_proposal
-from .iterate import apply_constraints, SpecInfeasibleError
+from .iterate import apply_constraints
 
 
 

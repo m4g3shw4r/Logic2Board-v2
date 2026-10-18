@@ -333,7 +333,14 @@ def roundtrip_routing(
         try:
             raw_kicad = target_pcb.read_text(encoding="utf-8")
             import re
-            clamped_kicad = re.sub(r"\(width 0\.1[0-9]*\)", "(width 0.2)", raw_kicad)
+            lines = raw_kicad.splitlines(keepends=True)
+            clamped_lines = []
+            for line in lines:
+                stripped = line.lstrip()
+                if stripped.startswith("(segment ") or stripped.startswith("(arc "):
+                    line = re.sub(r"\(width 0\.1[0-9]*\)", "(width 0.2)", line)
+                clamped_lines.append(line)
+            clamped_kicad = "".join(clamped_lines)
             if clamped_kicad != raw_kicad:
                 target_pcb.write_text(clamped_kicad, encoding="utf-8")
         except Exception:

@@ -202,7 +202,7 @@ def run_parametric_sweep(
                 sch_file = tmp_path / f"sample_{cid}.kicad_sch"
                 sch_emitter(circuit, sch_file)
 
-                erc_ok = True
+                erc_ok = False
                 erc_errors = []
                 if kicad_cli_bin and sch_file.is_file():
                     erc_json = tmp_path / f"erc_{cid}.json"
@@ -212,15 +212,24 @@ def run_parametric_sweep(
                         if erc_json.is_file() and erc_json.stat().st_size > 0:
                             import json
                             data = json.loads(erc_json.read_text(encoding="utf-8"))
-                            for v in data.get("violations", []):
+                            violations = list(data.get("violations", []))
+                            for sheet in data.get("sheets", []):
+                                violations.extend(sheet.get("violations", []))
+                            for v in violations:
                                 if v.get("severity") == "error":
                                     erc_errors.append(f"{v.get('type')}: {v.get('description')}")
-                        erc_ok = (len(erc_errors) == 0)
+                            erc_ok = (len(erc_errors) == 0)
+                        else:
+                            erc_ok = False
+                            erc_errors.append(f"ERC report missing or empty (returncode={proc.returncode})")
                     except Exception as e:
                         erc_ok = False
                         erc_errors.append(str(e))
                     finally:
                         erc_json.unlink(missing_ok=True)
+                else:
+                    erc_ok = False
+                    erc_errors.append("No schematic or kicad-cli missing")
 
                 sampled_erc_results.append({
                     "case_id": cid,

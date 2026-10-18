@@ -71,6 +71,21 @@ class PinConnection(BaseModel):
     pin_name: str
     net_name: str
 
+    def __init__(
+        self,
+        pin_number: str = "",
+        pin_name: str = "",
+        net_name: str = "",
+        **data: Any,
+    ) -> None:
+        if pin_number and "pin_number" not in data:
+            data["pin_number"] = pin_number
+        if pin_name and "pin_name" not in data:
+            data["pin_name"] = pin_name
+        if net_name and "net_name" not in data:
+            data["net_name"] = net_name
+        super().__init__(**data)
+
 
 class NetInfo(BaseModel):
     """Electrical net information."""
@@ -1163,6 +1178,10 @@ class Board(BaseModel):
     outline: list[Outline] = Field(
         default_factory=list,
         description="Board outline boundary segments",
+    )
+    target_vout_v: float | None = Field(
+        default=None,
+        description="Target output voltage in Volts",
     )
     outline_complete: bool = Field(
         default=True,

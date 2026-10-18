@@ -28,29 +28,30 @@ from src.knowledge.conflicts import detect_related_chunks
 
 import pypdf
 import sqlite_vec
-import torch
 from pydantic import BaseModel, Field
-from sentence_transformers import SentenceTransformer
-from transformers import AutoTokenizer
-from transformers.modeling_utils import ModuleUtilsMixin
 
-# Compatibility patch for transformers v5 with nomic-ai/nomic-embed-text-v1.5
-if not hasattr(ModuleUtilsMixin, "get_extended_attention_mask"):
 
-    def _get_extended_attention_mask(self: Any, attention_mask: torch.Tensor, input_shape: Any = None, dtype: Any = None) -> torch.Tensor:
-        if dtype is None:
-            dtype = self.dtype
-        if attention_mask.dim() == 3:
-            extended_attention_mask = attention_mask[:, None, :, :]
-        elif attention_mask.dim() == 2:
-            extended_attention_mask = attention_mask[:, None, None, :]
-        else:
-            raise ValueError(f"Wrong shape for attention_mask (shape {attention_mask.shape})")
-        extended_attention_mask = extended_attention_mask.to(dtype=dtype)
-        extended_attention_mask = (1.0 - extended_attention_mask) * torch.finfo(dtype).min
-        return extended_attention_mask
+def _patch_transformers() -> None:
+    """Compatibility patch for transformers v5 with nomic-ai/nomic-embed-text-v1.5."""
+    import torch
+    from transformers.modeling_utils import ModuleUtilsMixin
 
-    ModuleUtilsMixin.get_extended_attention_mask = _get_extended_attention_mask
+    if not hasattr(ModuleUtilsMixin, "get_extended_attention_mask"):
+
+        def _get_extended_attention_mask(self: Any, attention_mask: torch.Tensor, input_shape: Any = None, dtype: Any = None) -> torch.Tensor:
+            if dtype is None:
+                dtype = self.dtype
+            if attention_mask.dim() == 3:
+                extended_attention_mask = attention_mask[:, None, :, :]
+            elif attention_mask.dim() == 2:
+                extended_attention_mask = attention_mask[:, None, None, :]
+            else:
+                raise ValueError(f"Wrong shape for attention_mask (shape {attention_mask.shape})")
+            extended_attention_mask = extended_attention_mask.to(dtype=dtype)
+            extended_attention_mask = (1.0 - extended_attention_mask) * torch.finfo(dtype).min
+            return extended_attention_mask
+
+        ModuleUtilsMixin.get_extended_attention_mask = _get_extended_attention_mask
 
 
 DEFAULT_MODEL_NAME = "nomic-ai/nomic-embed-text-v1.5"
@@ -65,14 +66,17 @@ SECTION_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)\s+(.+)$")
 ALL_CAPS_RE = re.compile(r"^[A-Z0-9\s,\-:]{3,50}$")
 
 # Global cached model and tokenizer
-_cached_model: SentenceTransformer | None = None
+_cached_model: Any | None = None
 _cached_tokenizer: Any | None = None
 
 
-def get_model(model_name: str = DEFAULT_MODEL_NAME) -> SentenceTransformer:
+def get_model(model_name: str = DEFAULT_MODEL_NAME) -> Any:
     """Load and cache SentenceTransformer embedding model."""
     global _cached_model
     if _cached_model is None:
+        _patch_transformers()
+        from sentence_transformers import SentenceTransformer
+
         _cached_model = SentenceTransformer(model_name, trust_remote_code=True)
     return _cached_model
 
@@ -81,6 +85,8 @@ def get_tokenizer(model_name: str = DEFAULT_MODEL_NAME) -> Any:
     """Load and cache HuggingFace tokenizer."""
     global _cached_tokenizer
     if _cached_tokenizer is None:
+        from transformers import AutoTokenizer
+
         _cached_tokenizer = AutoTokenizer.from_pretrained(model_name)
     return _cached_tokenizer
 

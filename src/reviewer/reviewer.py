@@ -8,6 +8,7 @@ add a fact, get a check.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from src.knowledge.derive import Deriver, Verdict
 from src.knowledge.facts import FactKind

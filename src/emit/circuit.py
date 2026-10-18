@@ -195,11 +195,29 @@ def synthesize_circuit(
     if top not in ("ldo", "buck", "boost", "buck_boost", "flyback"):
         top = "buck" if vin > vout else "boost"
 
-    components: list[ComponentInstance] = []
+    # Resolve IC and profile first to use real IC Vref in feedback divider calculation
+    if top == "ldo":
+        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or f"AMS1117-{vout:.1f}"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-223"
+    elif top in ("buck", "buck_boost", "flyback"):
+        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+    elif top == "boost":
+        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "MT3608"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+    else:
+        ic_mpn = getattr(proposal, "primary_ic_mpn", None) or "TPS54302DDCR"
+        raw_pkg = getattr(proposal, "primary_ic_package", None) or "SOT-23-6"
+
+    from src.propose.component_profiles import resolve_component_profile
+    prof = resolve_component_profile(ic_mpn, topology=top, package=raw_pkg)
+    ic_vref = prof.vref_v if prof and prof.vref_v > 0 else 0.8
 
     # Calculate passive values from specs
     passives = calculate_passives(top, vin, vout, iout)
-    r1_val, r2_val, _ = solve_feedback_divider(vout, vref=0.8)
+    r1_val, r2_val, _ = solve_feedback_divider(vout, vref=ic_vref)
+
+    components: list[ComponentInstance] = []
 
     # 1. Connectors (Input J1 and Output J2)
     conn_fp = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"

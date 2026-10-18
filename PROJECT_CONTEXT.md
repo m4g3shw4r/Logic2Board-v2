@@ -356,7 +356,7 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
   - Unconnected / dangling via count (`unconnected_via_count`).
 - Reviewer KiCad adapter (`src/reviewer/kicad_adapter.py`) extracting `Edge.Cuts` geometry, footprint rotations, pad boundaries, and silkscreen text elements from `.kicad_pcb`.
 - Context builder (`src/reviewer/context.py`) populating measured physical variables into `build_board_context` and `build_net_contexts`.
-- Aligned 131 total seed facts in `books/_facts_seed.yaml` backed by authoritative citations (Bogatin, Montrose, Morrison).
+- Aligned 132 total seed facts in `books/_facts_seed.yaml` backed by authoritative citations (Bogatin, Montrose, Morrison).
 - Subcommand `l2b review <board.kicad_pcb>` with `--domain <si|emc|power|thermal|dfm|all>` and `--json` support.
 
 ### Phase 19 — Deterministic Schematic Emitter & Rule-Compliant PCB Placer
@@ -368,7 +368,7 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 - **CLI Subcommand**: `l2b emit --vin <V> --vout <V> --iout <A> --fab <fab> -o <dir>` emitting production-ready hardware projects.
 
 ### Phase 19.5 — Comprehensive Edge-Case Hardening Across Knowledge, Fabs, Reviewer, Emitter & Reconcile
-*Tests: 565 active runnable passing (29 new tests in `tests/test_edge_cases_hardening.py`)*
+*Tests: 569 active runnable passing (29 new tests in `tests/test_edge_cases_hardening.py`)*
 - **True Schematic-to-PCB Net Parity (`src/verification/reconcile.py` & `src/kicad/reader.py`)**:
   - Implemented `resolve_schematic_nets` in `src/kicad/schematic_resolver.py` using union-find disjoint sets across wires, junctions, labels, and power symbols.
   - Computes exact world coordinates for schematic pins across all rotation angles (0°, 90°, 180°, 270°).
@@ -391,7 +391,7 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
   - Panel and board maximum dimension verification (`fab.panelization.max_panel_mm`).
 
 ### Phase 20 — Core Architectural Unification & System Plan-of-Record (POR) Engine
-*Tests: 565 active runnable passing (22 new tests in `tests/test_architectural_unification.py`)*
+*Tests: 569 active runnable passing (22 new tests in `tests/test_architectural_unification.py`)*
 - **Unified Board IR (`src/models/ir.py`, `src/kicad/reader.py`, `src/reviewer/kicad_adapter.py`)**:
   - Direct pad rotation (`pad.rotation`), board copper layers (`copper_layers`), and unified silkscreen text modeling (`SilkscreenText`, `silkscreen_texts`).
   - Unified reader eliminates double S-expression parsing between `src/kicad/reader.py` and `src/reviewer/kicad_adapter.py`.
@@ -411,7 +411,7 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
   - CLI subcommand: `l2b por <por.yaml> -o <output_dir>` with instant 4-gate automated verification.
 
 ### Phase 21 — CLI Revamp & Turnkey Text-to-Gerber Pipeline (`build`, `plan`, `check`, `release`)
-*Tests: 565 active runnable passing (20 new tests in `tests/test_cli_revamp_and_pipeline.py`)*
+*Tests: 569 active runnable passing (20 new tests in `tests/test_cli_revamp_and_pipeline.py`)*
 - **Deterministic Text-to-POR Intent Parser (`src/emit/intent.py`)**:
   - Translates natural engineering descriptions (e.g. `"12V to 3.3V 1.5A buck with STM32 MCU, I2C BME280 sensor, and UART debug header for JLCPCB"`) into validated `SystemPOR` models.
   - Automatically parses rails, selects topologies, detects MCUs and peripherals, and configures board dimensions.
@@ -434,7 +434,7 @@ l2b-doc-to-md <doc> -o <dir>               # Document to markdown with vision fi
 
 ### Priority 1 — Typed Knowledge Graph (Foundation Landed)
 - Schema established and verified: `FactKind` (`FORMULA`, `CONSTRAINT`, `FAILURE_MODE`).
-- 131 seed facts hand-curated and passing verification.
+- 132 seed facts hand-curated and passing verification.
 - Next step: Expand to 150+ facts covering the 5 main power topologies (LDO, Buck, Boost, Flyback, Buck-Boost).
 
 ### Priority 2 — Decision Layer (GLiNER + Jev)

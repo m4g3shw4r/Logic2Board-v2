@@ -18,26 +18,40 @@ UNVERIFIED_PROVENANCES = {"skeleton", "unverified_fallback", "skeleton_fallback"
 def check_provenance_gate(
     circuit_or_pcb: Any,
     allow_unverified: bool = False,
+    strict: bool = False,
 ) -> tuple[bool, list[str]]:
     """Verify component provenance across schematic/PCB components.
 
     Args:
         circuit_or_pcb: A SynthesizedCircuit instance, KiCad PCB Path, or Board IR.
         allow_unverified: If True, log warnings but do not fail the gate.
+        strict: If True, also reject ipc7351_fallback and missing/empty provenance.
 
     Returns:
         (passed, violations): Tuple of bool success and list of violation strings.
     """
     violations: list[str] = []
+    unverified = set(UNVERIFIED_PROVENANCES)
+    if strict:
+        unverified.add("ipc7351_fallback")
 
     # 1. SynthesizedCircuit inspection
     if hasattr(circuit_or_pcb, "components"):
         for comp in circuit_or_pcb.components:
-            prov = getattr(comp, "provenance", "") or getattr(comp, "geometry_provenance", "") or "component_profile"
+            raw_prov = getattr(comp, "provenance", None) or getattr(comp, "geometry_provenance", None)
             ref = getattr(comp, "ref", "Unknown")
             val = getattr(comp, "value", "") or getattr(comp, "mpn", "")
+
+            if not raw_prov:
+                if strict:
+                    violations.append(
+                        f"Component '{ref}' ({val}) has missing or empty provenance."
+                    )
+                prov = "component_profile"
+            else:
+                prov = raw_prov
             
-            if prov.lower() in UNVERIFIED_PROVENANCES:
+            if prov.lower() in unverified:
                 violations.append(
                     f"Component '{ref}' ({val}) has unverified provenance: '{prov}'. "
                     f"Must be sourced from verified library or curated component profile."
@@ -61,7 +75,10 @@ def check_provenance_gate(
                             desc += f" {txt.text}"
                         
                         check_str = f"{lib_id} {val} {desc}".lower()
-                        if any(marker in check_str for marker in ("skeleton", "unverified_fallback", "unverified")):
+                        markers = ["skeleton", "unverified_fallback", "unverified"]
+                        if strict:
+                            markers.append("ipc7351_fallback")
+                        if any(marker in check_str for marker in markers):
                             violations.append(
                                 f"Footprint '{ref}' ({val}) in {pcb_path.name} marked as unverified provenance."
                             )

@@ -93,3 +93,20 @@ def test_assembly_fee_refs():
     fee = 3.0 * len(extended)
     assert fee == 6.0
 
+
+def test_strict_sourcing_error_on_distributor_failure(monkeypatch):
+    from src.sourcing.base import SourcingError
+    from src.sourcing.lcsc import LcscClient
+
+    def failing_get_part(self, code):
+        raise ConnectionError("Distributor endpoint timeout")
+
+    monkeypatch.setattr(LcscClient, "get_part", failing_get_part)
+    monkeypatch.setattr(
+        "src.bom.generator.get_footprint_properties",
+        lambda path: {"R1": {"lcsc": "C12345"}}
+    )
+
+    with pytest.raises(SourcingError, match="Distributor lookup failed"):
+        generate_bom(PAIR_PCB, quantity=1, strict=True, cache_only=False)
+

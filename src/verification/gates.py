@@ -195,7 +195,7 @@ def run_all_gates(
     # -------------------------------------------------------------------------
     # Gate 5: Independent Oracle — kicad-cli sch erc
     # -------------------------------------------------------------------------
-    g5_pass = True
+    g5_pass = False
     if sch_p and sch_p.is_file() and shutil.which("kicad-cli"):
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_erc:
             tmp_erc_path = Path(tmp_erc.name)
@@ -205,27 +205,38 @@ def run_all_gates(
             erc_errors: list[str] = []
             if tmp_erc_path.is_file() and tmp_erc_path.stat().st_size > 0:
                 erc_data = json.loads(tmp_erc_path.read_text(encoding="utf-8"))
-                for v in erc_data.get("violations", []):
+                violations = list(erc_data.get("violations", []))
+                for sheet in erc_data.get("sheets", []):
+                    violations.extend(sheet.get("violations", []))
+                for v in violations:
                     if v.get("severity") == "error":
                         erc_errors.append(f"{v.get('type')}: {v.get('description')}")
-            g5_pass = (len(erc_errors) == 0)
-            report["gates"]["gate_5_kicad_erc"] = {
-                "status": "PASS" if g5_pass else "FAIL",
-                "errors_count": len(erc_errors),
-                "errors": erc_errors,
-            }
+                g5_pass = (len(erc_errors) == 0)
+                report["gates"]["gate_5_kicad_erc"] = {
+                    "status": "PASS" if g5_pass else "FAIL",
+                    "errors_count": len(erc_errors),
+                    "errors": erc_errors,
+                }
+            else:
+                g5_pass = False
+                report["gates"]["gate_5_kicad_erc"] = {
+                    "status": "UNDETERMINED" if proc.returncode != 0 else "FAIL",
+                    "errors_count": 1,
+                    "errors": [f"ERC report missing or empty (proc returncode={proc.returncode})"],
+                }
         except Exception as e:
             g5_pass = False
             report["gates"]["gate_5_kicad_erc"] = {"status": "FAIL", "error": str(e)}
         finally:
             tmp_erc_path.unlink(missing_ok=True)
     else:
-        report["gates"]["gate_5_kicad_erc"] = {"status": "SKIPPED", "reason": "No schematic or kicad-cli missing"}
+        g5_pass = False
+        report["gates"]["gate_5_kicad_erc"] = {"status": "UNDETERMINED", "passed": False, "reason": "No schematic or kicad-cli missing"}
 
     # -------------------------------------------------------------------------
     # Gate 6: Independent Oracle — kicad-cli pcb drc + Pad-to-Pad Connectivity
     # -------------------------------------------------------------------------
-    g6_pass = True
+    g6_pass = False
     target_pcb = pcb_p
     kicad_bin = shutil.which("kicad-cli")
 
@@ -257,6 +268,7 @@ def run_all_gates(
                             outcome = roundtrip_routing(unrouted_tmp, output_path=routed_file)
                             if routed_file.is_file():
                                 target_pcb = routed_file
+                                shutil.copy2(routed_file, pcb_p)
                         finally:
                             unrouted_tmp.unlink(missing_ok=True)
             except Exception:
@@ -282,13 +294,15 @@ def run_all_gates(
             g6_pass = (len(drc_errors) == 0 and len(unconnected) == 0)
 
             # SPICE verification cross-check
-            spice_ok = True
+            spice_ok = False
             if sch_p and sch_p.is_file():
                 try:
                     s_res = simulate_emitted_schematic(sch_p)
-                    spice_ok = all(s.passed for s in s_res) if s_res else True
+                    spice_ok = bool(s_res) and all(s.status == "PASS" for s in s_res)
                 except Exception:
-                    spice_ok = True
+                    spice_ok = False
+            else:
+                spice_ok = False
 
             report["gates"]["gate_6_kicad_drc"] = {
                 "status": "PASS" if (g6_pass and spice_ok) else "FAIL",
@@ -306,7 +320,8 @@ def run_all_gates(
         finally:
             tmp_drc_path.unlink(missing_ok=True)
     else:
-        report["gates"]["gate_6_kicad_drc"] = {"status": "SKIPPED", "reason": "kicad-cli not found"}
+        g6_pass = False
+        report["gates"]["gate_6_kicad_drc"] = {"status": "UNDETERMINED", "passed": False, "reason": "kicad-cli not found"}
 
     # -------------------------------------------------------------------------
     # Gate 7: Provenance Gate (Decision D6)

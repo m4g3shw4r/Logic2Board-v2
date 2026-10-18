@@ -159,6 +159,7 @@ DESIGN_CONTEXT_FIELDS: frozenset[str] = frozenset({
     "emitted_cout_margin_ratio",
     "emitted_cin_margin_ratio",
     "emitted_tj_headroom_k",
+    "emitted_vout_error_pct",
 })
 
 

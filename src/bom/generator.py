@@ -215,13 +215,16 @@ def generate_bom(
         elif lcsc_code:
             from src.sourcing.lcsc import LcscClient
             from src.sourcing.cache import get_default_cache
+            from src.sourcing.base import SourcingError
             client = LcscClient(cache=get_default_cache() if cache_only else None)
             if cache_only:
                 client.http_client = None
             try:
                 candidate = client.get_part(lcsc_code)
-            except Exception:
-                pass
+            except Exception as exc:
+                if strict:
+                    raise SourcingError(f"Distributor lookup failed for LCSC code '{lcsc_code}': {exc}") from exc
+                logger.warning(f"Could not load LCSC part {lcsc_code}: {exc}")
                 
         elif not candidate and val and package:
             # Fallback heuristic search

@@ -1805,4 +1805,19 @@
       - {field: has_regulator, op: "==", value: true}
   citation: {book: "Bogatin's Practical Guide to Prototype Breadboard and PCB Design", page: 135, authority: 10}
 
+- id: power.emitted.vout_accuracy
+  kind: constraint
+  basis: heuristic
+  domain: [power_integrity]
+  payload:
+    quantity: emitted_vout_error_pct
+    op: "<="
+    limit: 1.5
+    rationale: "Synthesized feedback divider must set steady-state Vout within 1.5% of target output voltage specification"
+  applicability:
+    all_of:
+      - {field: has_regulator, op: "==", value: true}
+  citation: {book: "Switching Power Supply Design (Pressman)", page: 126, authority: 10}
+
+
 
