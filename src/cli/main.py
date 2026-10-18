@@ -702,9 +702,9 @@ def cmd_lib_verify(args):
         ok = True
         try:
             if e.symbol_path:
-                sym_ast = read_file(root / e.symbol_path)
+                read_file(root / e.symbol_path)
             if e.footprint_path:
-                fp_ast = read_file(root / e.footprint_path)
+                read_file(root / e.footprint_path)
         except Exception as exc:
             print(f"{e.mpn}: FAIL ({exc})")
             ok = False
@@ -1122,7 +1122,7 @@ def cmd_review(args):
 
     try:
         board_path = path_policy(args.board, must_exist=True)
-    except Exception as e:
+    except Exception:
         print(f"Error: Board file not found: {args.board}", file=sys.stderr)
         sys.exit(2)
 

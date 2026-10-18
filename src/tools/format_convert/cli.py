@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="Treat input as a schematic (.kicad_sch)")
     pe.add_argument("-q", "--quiet", action="store_true")
 
-    pl = sub.add_parser("formats", help="List available formats")
+    sub.add_parser("formats", help="List available formats")
 
     args = p.parse_args(argv)
 

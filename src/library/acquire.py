@@ -197,7 +197,7 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
                         c += count_pins(i)
                 return c
             pin_count = count_pins(ast)
-        except Exception as exc:
+        except Exception:
             pass
             
     if pin_count is None and data and data.pin_count:

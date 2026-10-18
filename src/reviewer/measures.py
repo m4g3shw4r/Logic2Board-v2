@@ -107,7 +107,6 @@ def measure_silkscreen(board: Board) -> dict[str, Any]:
         all_texts.extend(getattr(fp, "graphic_texts", []))
 
     for item in all_texts:
-        lyr = getattr(item, "layer", "").lower()
         # Consider silkscreen layers or all texts if no dedicated silkscreen specified
         if hasattr(item, "height_mm") and item.height_mm is not None:
             height_mils.append(item.height_mm * 39.3701)

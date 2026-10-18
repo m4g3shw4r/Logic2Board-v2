@@ -174,7 +174,6 @@ def generate_bom(
         package = first["package"]
         mpn = first["mpn"]
         lcsc_code = first["lcsc_code"]
-        is_passive = first["is_passive"]
         notes = []
         
         item_qty = len(refs)

@@ -64,7 +64,6 @@ def scrub_bom_passives(
         comp = copy.deepcopy(item)
         ref = getattr(comp, "ref", "")
         val = getattr(comp, "value", "")
-        pkg = getattr(comp, "package", "")
         fp = getattr(comp, "footprint", "")
 
         # Capacitor consolidation
