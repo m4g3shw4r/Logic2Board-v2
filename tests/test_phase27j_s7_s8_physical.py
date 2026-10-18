@@ -43,9 +43,10 @@ def test_spice_physical_perturbations(tmp_path: Path):
     s_r1.write_text(txt_r1, encoding="utf-8")
     res_r1 = simulate_emitted_schematic(s_r1)
     assert res_r1[0].status == "FAIL"
-    m_r1 = re.search(r"drift\s+([0-9.]+)%.*?ripple\s+([0-9.]+)%", res_r1[0].message)
-    drift_r1 = float(m_r1.group(1)) if m_r1 else None
-    rip_r1 = float(m_r1.group(2)) if m_r1 else None
+    m_r1 = re.search(r"Vout=([0-9.]+)V.*?drift\s+([0-9.]+)%.*?ripple\s+([0-9.]+)%", res_r1[0].message)
+    v_r1 = float(m_r1.group(1)) if m_r1 else None
+    drift_r1 = float(m_r1.group(2)) if m_r1 else None
+    rip_r1 = float(m_r1.group(3)) if m_r1 else None
 
     # 3. Perturbation 2: L1 / 4 -> Ripple increases by >= 2x
     s_l1 = tmp_path / "demo_01_l1.kicad_sch"
@@ -57,9 +58,10 @@ def test_spice_physical_perturbations(tmp_path: Path):
     )
     s_l1.write_text(txt_l1, encoding="utf-8")
     res_l1 = simulate_emitted_schematic(s_l1)
-    m_l1 = re.search(r"ripple\s+([0-9.]+)%", res_l1[0].message)
+    m_l1 = re.search(r"Vout=([0-9.]+)V.*?ripple\s+([0-9.]+)%", res_l1[0].message)
     assert m_l1 is not None
-    rip_l1 = float(m_l1.group(1))
+    v_l1 = float(m_l1.group(1))
+    rip_l1 = float(m_l1.group(2))
     assert rip_l1 >= 2.0 * rip_base, f"L1/4 ripple {rip_l1:.2f}% did not double baseline {rip_base:.2f}%"
 
     # 4. Perturbation 3: C2 / 4 -> Ripple increases
@@ -72,9 +74,10 @@ def test_spice_physical_perturbations(tmp_path: Path):
     )
     s_c2.write_text(txt_c2, encoding="utf-8")
     res_c2 = simulate_emitted_schematic(s_c2)
-    m_c2 = re.search(r"ripple\s+([0-9.]+)%", res_c2[0].message)
+    m_c2 = re.search(r"Vout=([0-9.]+)V.*?ripple\s+([0-9.]+)%", res_c2[0].message)
     assert m_c2 is not None
-    rip_c2 = float(m_c2.group(1))
+    v_c2 = float(m_c2.group(1))
+    rip_c2 = float(m_c2.group(2))
     assert rip_c2 > rip_base, f"C2/4 ripple {rip_c2:.2f}% did not exceed baseline {rip_base:.2f}%"
 
     print("\n" + "=" * 90)
@@ -82,10 +85,10 @@ def test_spice_physical_perturbations(tmp_path: Path):
     print("=" * 90)
     print(f"{'Condition':<22} | {'Status':<6} | {'Vout (V)':<10} | {'Vout Drift':<12} | {'Ripple (%)':<12} | {'Ripple Multiplier'}")
     print("-" * 90)
-    print(f"{'Baseline (22uH, 22uF)':<22} | {res_base[0].status:<6} | {v_base:<10.3f} | {'0.7%':<12} | {rip_base:<12.2f} | 1.0x (ref)")
-    print(f"{'R1 x 1.3 (33.15k)':<22} | {res_r1[0].status:<6} | {'~4.05V':<10} | {f'{drift_r1:.2f}%':<12} | {f'{rip_r1:.2f}%':<12} | {f'{rip_r1/rip_base:.1f}x' if rip_r1 else 'N/A'}")
-    print(f"{'L1 / 4 (5.5uH)':<22} | {res_l1[0].status:<6} | {'3.35V':<10} | {'1.38%':<12} | {rip_l1:<12.2f} | {rip_l1/rip_base:.1f}x (>= 2x)")
-    print(f"{'C2 / 4 (5.5uF)':<22} | {res_c2[0].status:<6} | {'3.33V':<10} | {'0.81%':<12} | {rip_c2:<12.2f} | {rip_c2/rip_base:.1f}x (> 1x)")
+    print(f"{'Baseline (22uH, 22uF)':<22} | {res_base[0].status:<6} | {f'{v_base:.3f}V':<10} | {'0.7%':<12} | {rip_base:<12.2f} | 1.0x (ref)")
+    print(f"{'R1 x 1.3 (33.15k)':<22} | {res_r1[0].status:<6} | {f'{v_r1:.3f}V' if v_r1 else 'N/A':<10} | {f'{drift_r1:.2f}%':<12} | {f'{rip_r1:.2f}%':<12} | {f'{rip_r1/rip_base:.1f}x' if rip_r1 else 'N/A'}")
+    print(f"{'L1 / 4 (5.5uH)':<22} | {res_l1[0].status:<6} | {f'{v_l1:.3f}V':<10} | {'1.38%':<12} | {rip_l1:<12.2f} | {rip_l1/rip_base:.1f}x (>= 2x)")
+    print(f"{'C2 / 4 (5.5uF)':<22} | {res_c2[0].status:<6} | {f'{v_c2:.3f}V':<10} | {'0.81%':<12} | {rip_c2:<12.2f} | {rip_c2/rip_base:.1f}x (> 1x)")
     print("=" * 90)
 
 

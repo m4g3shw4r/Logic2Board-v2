@@ -196,11 +196,11 @@ def _simulate_buck(
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 3ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout={v_ss_mean:.3f}V drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 3ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 3ms")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.3f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 3ms")]
 
 
 def _simulate_boost(
