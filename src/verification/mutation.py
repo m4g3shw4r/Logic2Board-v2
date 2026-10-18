@@ -54,16 +54,19 @@ def inject_fault(
     elif fault_class == "cap_moved_10mm":
         # Shift decoupling capacitor C1 or C2 by +10.0mm (moving >= 11.5mm from U1)
         target_ref = "C1" if (trial_index % 2 == 0) else "C2"
-        # Find (footprint ... C1 ...) (at x y rot)
-        pattern = rf'(\(footprint\s+"[^"]+"\s+\(layer\s+"F\.Cu"\)\s+\(uuid\s+"[^"]+"\)\s+\(at\s+)([0-9.]+)(\s+[0-9.]+\s+[0-9.]+\)\s+[^)]*reference\s+"{target_ref}")'
-        m = re.search(pattern, m_pcb)
-        if m:
-            orig_x = float(m.group(2))
-            new_x = orig_x + 10.0
-            m_pcb = m_pcb[:m.start(2)] + f"{new_x:.2f}" + m_pcb[m.end(2):]
-        else:
-            # Fallback simple coordinate shift on C1
-            m_pcb = re.sub(r'(\(at\s+2[0-9]\.[0-9]+\s+17\.5\s+0\.0\))', r'(at 38.5 17.5 0.0)', m_pcb, count=1)
+        parts = m_pcb.split("(footprint ")
+        new_parts = []
+        modified = False
+        for part in parts:
+            if not modified and f'reference "{target_ref}"' in part:
+                m = re.search(r'(\(at\s+)([0-9.]+)(\s+[0-9.]+\s+[0-9.]+\))', part)
+                if m:
+                    orig_x = float(m.group(2))
+                    new_x = orig_x + 10.0
+                    part = part[:m.start(2)] + f"{new_x:.2f}" + part[m.end(2):]
+                    modified = True
+            new_parts.append(part)
+        m_pcb = "(footprint ".join(new_parts)
 
     elif fault_class == "net_renamed":
         # Rename net on one pad in .kicad_pcb

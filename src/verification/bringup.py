@@ -74,7 +74,7 @@ def extract_bench_targets(pcb_path: Path | str, sch_path: Path | str | None = No
     r2_val = _parse_resistance_ohm(r2.value if r2 else None)
 
     # Standard reference voltage for feedback synthesis (Erickson & Maksimovic p. 215)
-    vref = 0.8 if top == "buck" else (0.6 if top == "boost" else 1.25)
+    vref = profile.vref_v if profile.vref_v > 0 else (0.6 if top == "boost" else (0.8 if top == "buck" else 1.25))
 
     if r1_val and r2_val and r2_val > 0:
         expected_vout_v = round(vref * (1.0 + r1_val / r2_val), 2)
