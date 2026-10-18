@@ -151,56 +151,14 @@ def normalize_ic_package(pkg: str) -> str:
     return pkg if ":" in pkg else f"Package_TO_SOT_SMD:{pkg}"
 
 
-@dataclass
-class PinConnection:
-    pin_number: str
-    pin_name: str
-    net_name: str
-
-
-@dataclass
-class ComponentInstance:
-    ref: str
-    value: str
-    footprint: str
-    symbol_lib: str
-    pins: list[PinConnection]
-    package: str = ""
-    mpn: str = ""
-    description: str = ""
-    geometry_provenance: str = ""
-    provenance: str = "component_profile"
-    placement_x: float | None = None
-    placement_y: float | None = None
-    placement_rot: float = 0.0
-    schematic_x: float | None = None
-    schematic_y: float | None = None
-    ref_offset_x: float = 0.0
-    ref_offset_y: float | None = None
-
-    def __post_init__(self):
-        if not self.provenance and self.geometry_provenance:
-            self.provenance = self.geometry_provenance
-        elif not self.geometry_provenance and self.provenance:
-            self.geometry_provenance = self.provenance
-
-
-@dataclass
-class NetInfo:
-    name: str
-    kind: str = "signal"  # "power" | "ground" | "signal"
-
-
-@dataclass
-class SynthesizedCircuit:
-    name: str
-    topology: str  # "ldo" | "buck" | "boost" | "buck_boost" | "flyback"
-    components: list[ComponentInstance]
-    nets: list[NetInfo]
-    vin: float = 5.0
-    vout: float = 3.3
-    iout: float = 0.5
-    proposal: Any = None
+from src.models.ir import (
+    Circuit,
+    Component,
+    ComponentInstance,
+    NetInfo,
+    PinConnection,
+    SynthesizedCircuit,
+)
 
 
 def synthesize_circuit(

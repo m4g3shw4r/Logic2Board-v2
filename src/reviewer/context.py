@@ -14,8 +14,9 @@ _KIND_PREFIX = (
 )
 
 
-def infer_net_kind(name: str) -> str:
-    low = name.lower()
+def infer_net_kind(name: Any) -> str:
+    name_str = name.value if hasattr(name, "value") else str(name or "")
+    low = str(name_str).lower()
     for prefix, kind in _KIND_PREFIX:
         if low.startswith(prefix):
             return kind
@@ -60,31 +61,34 @@ board_context = build_board_context
 
 def context_for_net(board: Board, net: Net) -> dict[str, Any]:
     ctx = build_board_context(board)
-    kind = net.kind if net.kind != "unknown" else infer_net_kind(net.name)
+    net_name = str(getattr(net, "net_name", getattr(net, "name", "")))
+    kind = getattr(net, "kind", "unknown")
+    if kind == "unknown" or not kind:
+        kind = infer_net_kind(net_name)
     ctx["net_kind"] = kind
 
-    if net.voltage_v is not None:
+    if getattr(net, "voltage_v", None) is not None:
         ctx["net_voltage_v"] = net.voltage_v
-    if net.current_a is not None:
+    if getattr(net, "current_a", None) is not None:
         ctx["net_current_a"] = net.current_a
-    if net.edge_rate_s is not None:
+    if getattr(net, "edge_rate_s", None) is not None:
         ctx["edge_rate_s"] = net.edge_rate_s
         ctx["f_knee_hz"] = 0.35 / net.edge_rate_s
-    if net.pair_member:
+    if getattr(net, "pair_member", None):
         ctx["pair_member"] = net.pair_member
         ctx["is_differential"] = True
-    if net.reference_net:
+    if getattr(net, "reference_net", None):
         ctx["reference_net"] = net.reference_net
 
-    tracks = board.tracks_of_net(net.name)
+    tracks = board.tracks_of_net(net_name)
     if tracks:
         ctx["width_mil"] = min(t.width_mil for t in tracks)
-        ctx["layer"] = tracks[0].layer
-        layers = {t.layer for t in tracks}
+        ctx["layer"] = getattr(tracks[0], "layer_name", getattr(tracks[0], "layer", ""))
+        layers = {getattr(t, "layer_name", getattr(t, "layer", "")) for t in tracks}
         ctx["has_layer_transition"] = len(layers) > 1
         ctx["layer_transitions"] = max(0, len(layers) - 1)
 
-    vias = board.vias_of_net(net.name)
+    vias = board.vias_of_net(net_name)
     ctx["via_count"] = len(vias)
 
     return ctx

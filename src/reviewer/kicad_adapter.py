@@ -108,162 +108,70 @@ def _package_class_for(footprint) -> str | None:
 
 
 def board_from_ir(ir_board: IRBoard) -> Board:
-    """Project a full IR Board into the reviewer's minimal Board."""
-    reviewer = Board()
-    defaults_used: list[str] = []
-
+    """Enrich the canonical IR Board directly with reviewer defaults and derived properties."""
     # ---------------------------------------------------------------- nets
+    from src.models.ir import NetDictList
+    valid_nets = NetDictList()
     for ir_net in ir_board.nets:
         name = _obs_value(ir_net.name, "")
-        if not isinstance(name, str) or not name:
-            continue
-        reviewer.nets[name] = Net(name=name, kind=infer_net_kind(name))
-
-    # -------------------------------------------------------------- tracks
-    for ir_track in ir_board.tracks:
-        net_name = _obs_value(ir_track.net, "")
-        if not isinstance(net_name, str) or not net_name:
-            continue
-        width_mm = _obs_value(ir_track.width, None)
-        if width_mm is None:
-            continue
-        start = _point_xy(_obs_value(ir_track.start, None))
-        end = _point_xy(_obs_value(ir_track.end, None))
-        if start is None or end is None:
-            continue
-        layer = _obs_value(ir_track.layer, "") or ""
-        reviewer.tracks.append(Track(
-            net_name=net_name,
-            start_mm=start,
-            end_mm=end,
-            width_mil=float(width_mm) * MM_TO_MIL,
-            layer=str(layer),
-        ))
-
-    # ---------------------------------------------------------------- vias
-    for ir_via in ir_board.vias:
-        net_name = _obs_value(ir_via.net, None)
-        pos = _point_xy(_obs_value(ir_via.position, None))
-        if pos is None:
-            continue
-        size_mm = _obs_value(ir_via.size, None)
-        drill_mm = _obs_value(ir_via.drill, None)
-        if size_mm is None or drill_mm is None:
-            continue
-        layer_list = _obs_value(ir_via.layers, []) or []
-        if len(layer_list) >= 2:
-            layer_tuple = (str(layer_list[0]), str(layer_list[-1]))
-        elif len(layer_list) == 1:
-            layer_tuple = (str(layer_list[0]), "")
-        else:
-            layer_tuple = ("", "")
-        reviewer.vias.append(Via(
-            net_name=net_name if isinstance(net_name, str) and net_name else None,
-            position_mm=pos,
-            drill_mil=float(drill_mm) * MM_TO_MIL,
-            outer_diameter_mil=float(size_mm) * MM_TO_MIL,
-            layers=layer_tuple,
-        ))
+        if name:
+            if getattr(ir_net, "kind", "unknown") == "unknown" or not getattr(ir_net, "kind", None):
+                ir_net.kind = infer_net_kind(str(name))
+            valid_nets.append(ir_net)
+    ir_board.nets = valid_nets
 
     # ---------------------------------------------------------- components
     for fp in ir_board.footprints:
         ref = _obs_value(fp.reference, "") or ""
         if not isinstance(ref, str) or not ref:
             continue
+        if not fp.package_class:
+            fp.package_class = _package_class_for(fp)
         pos = _point_xy(_obs_value(fp.position, None))
         pos_obs_val = _obs_value(fp.position, None)
-        rotation = float(getattr(pos_obs_val, "rotation", 0.0) or 0.0)
+        rotation = float(getattr(pos_obs_val, "rotation", 0.0) or getattr(fp, "rotation", 0.0) or 0.0)
 
-        pins: dict[str, tuple[float, float]] = {}
-        pads_list: list[Pad] = []
         for pad in fp.pads:
             pad_num = _obs_value(pad.number, "")
             pad_pos = _point_xy(_obs_value(pad.position, None))
-            pad_size = _point_xy(_obs_value(pad.size, None)) or (0.0, 0.0)
-            pad_net = _obs_value(pad.net, None)
-            pad_layers = _obs_value(pad.layers, []) or []
             if isinstance(pad_num, str) and pad_num and pad_pos is not None:
-                pins[pad_num] = pad_pos
-            if pos is not None and pad_pos is not None:
-                cx, cy = pos
-                lx, ly = pad_pos
-                rad = math.radians(rotation)
-                world_x = cx + (lx * math.cos(rad) - ly * math.sin(rad))
-                world_y = cy + (lx * math.sin(rad) + ly * math.cos(rad))
-                actual_pad_pos = (world_x, world_y)
-            else:
-                actual_pad_pos = pad_pos or (0.0, 0.0)
-
-            pad_pos_val = _obs_value(pad.position, None)
-            pad_rot = float(getattr(pad, "rotation", 0.0) or getattr(pad_pos_val, "rotation", 0.0) or rotation or 0.0)
-            pads_list.append(Pad(
-                number=str(pad_num or ""),
-                position_mm=actual_pad_pos,
-                size_mm=pad_size,
-                net_name=str(pad_net) if pad_net else None,
-                layers=[str(lyr) for lyr in pad_layers],
-                rotation=pad_rot,
-            ))
-
-        reviewer.components.append(Component(
-            ref=ref,
-            value=_obs_value(fp.value, None),
-            package_class=_package_class_for(fp),
-            family=_obs_value(fp.library_id, None),
-            position_mm=pos,
-            rotation=rotation,
-            pins=pins,
-            pads=pads_list,
-        ))
-
-    # ----------------------------------------------------------- edge cuts
-    for ol in getattr(ir_board, "outline", []):
-        start_pt = _point_xy(_obs_value(ol.start, None))
-        end_pt = _point_xy(_obs_value(ol.end, None))
-        layer_name = str(_obs_value(ol.layer, "Edge.Cuts"))
-        if start_pt is not None and end_pt is not None:
-            reviewer.edge_cuts.append(Line(
-                start=Point2D(start_pt[0], start_pt[1]),
-                end=Point2D(end_pt[0], end_pt[1]),
-                layer=layer_name,
-            ))
+                if pos is not None:
+                    cx, cy = pos
+                    lx, ly = pad_pos
+                    rad = math.radians(rotation)
+                    actual_pad_pos = (
+                        cx + (lx * math.cos(rad) - ly * math.sin(rad)),
+                        cy + (lx * math.sin(rad) + ly * math.cos(rad)),
+                    )
+                else:
+                    actual_pad_pos = pad_pos
+                fp.pins[pad_num] = actual_pad_pos
 
     # -------------------------------------------------- board-level fields
     if getattr(ir_board, "copper_layers", None):
-        reviewer.copper_layers = list(ir_board.copper_layers)
-        reviewer.layer_count = max(2, len(ir_board.copper_layers))
+        ir_board.layer_count = max(2, len(ir_board.copper_layers))
     else:
-        reviewer.layer_count = _count_copper_layers(ir_board.layers)
-    reviewer.has_ground_plane = _has_ground_plane(ir_board.zones)
+        ir_board.layer_count = _count_copper_layers(ir_board.layers)
+    ir_board.has_ground_plane = _has_ground_plane(ir_board.zones)
 
     # ---------------------------------------------------- silkscreen texts
-    comp_by_ref = {c.ref: c for c in reviewer.components}
+    comp_by_ref = {c.ref: c for c in ir_board.components}
     if getattr(ir_board, "silkscreen_texts", None):
         for st in ir_board.silkscreen_texts:
-            txt_obj = Text(
-                text=st.text,
-                layer=st.layer,
-                height_mm=st.height_mm,
-                width_mm=st.width_mm,
-                stroke_width_mm=st.stroke_width_mm,
-                position_mm=(st.x, st.y),
-            )
-            reviewer.texts.append(txt_obj)
-            if st.text in comp_by_ref:
-                comp_by_ref[st.text].graphic_texts.append(txt_obj)
+            if st.text in comp_by_ref and st not in comp_by_ref[st.text].graphic_texts:
+                comp_by_ref[st.text].graphic_texts.append(st)
 
-    # Fields the current IR does not carry. Defaults are disclosed, not
-    # silent. Facts that depend on these may still resolve, but the
-    # report can surface "defaulted" provenance.
-    reviewer.copper_oz = DEFAULT_COPPER_OZ
+    # Fields the current IR does not carry. Defaults are disclosed, not silent.
+    defaults_used: list[str] = []
+    ir_board.copper_oz = DEFAULT_COPPER_OZ
     defaults_used.append("copper_oz=1.0")
-    reviewer.epsilon_r = DEFAULT_EPSILON_R
+    ir_board.epsilon_r = DEFAULT_EPSILON_R
     defaults_used.append("epsilon_r=4.4")
-    reviewer.fab = None
+    ir_board.fab = None
     defaults_used.append("fab=None")
 
-    reviewer.defaults_used = defaults_used
-    return reviewer
+    ir_board.defaults_used = defaults_used
+    return ir_board
 
 
 def _extract_silkscreen(path: Path | str, reviewer: Board) -> None:
