@@ -86,7 +86,11 @@ def _format_excellon_coord(mm: float) -> str:
 
 
 def load_verified_lcsc_table(path: Path | str | None = None) -> dict[str, dict[str, Any]]:
-    """Load verified LCSC provenance data from YAML."""
+    """Load verified LCSC provenance data from YAML.
+    
+    Rejects any entry whose returned_package does not contain the footprint string after '|',
+    and any entry whose stock is 0. Rejected entries become UNVERIFIED.
+    """
     if path is None:
         path = Path(__file__).resolve().parent.parent.parent / "data" / "lcsc_verified.yaml"
     else:
@@ -97,21 +101,49 @@ def load_verified_lcsc_table(path: Path | str | None = None) -> dict[str, dict[s
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or []
     table: dict[str, dict[str, Any]] = {}
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict) and "key" in item:
-                table[str(item["key"])] = item
-    elif isinstance(data, dict):
-        if "entries" in data and isinstance(data["entries"], list):
-            for item in data["entries"]:
-                if isinstance(item, dict) and "key" in item:
-                    table[str(item["key"])] = item
-        else:
-            for k, v in data.items():
-                if isinstance(v, dict):
-                    table[str(k)] = v
-                elif isinstance(v, str):
-                    table[str(k)] = {"key": str(k), "lcsc_code": v}
+    items = data if isinstance(data, list) else data.get("entries", []) if isinstance(data, dict) else []
+    for item in items:
+        if not isinstance(item, dict) or "key" not in item:
+            continue
+        key_str = str(item["key"]).strip()
+        stock = int(item.get("stock", 0))
+        ret_pkg = str(item.get("returned_package", "")).strip()
+
+        # Check footprint constraint if key contains '|'
+        rejected = False
+        rejection_reason = ""
+        if "|" in key_str:
+            _, req_fp = key_str.split("|", 1)
+            req_fp = req_fp.strip()
+            # Must contain the footprint string after | (or normalized equivalent)
+            if not ret_pkg:
+                rejected = True
+                rejection_reason = "missing returned_package"
+            else:
+                from src.bom.generator import _normalize_package
+                norm_req = _normalize_package(req_fp)
+                norm_ret = _normalize_package(ret_pkg)
+                pkg_match = (
+                    req_fp.lower() in ret_pkg.lower()
+                    or ret_pkg.lower() in req_fp.lower()
+                    or (norm_req and norm_ret and norm_req.lower() == norm_ret.lower())
+                    or (norm_req and norm_req.lower() in ret_pkg.lower())
+                )
+                if not pkg_match:
+                    rejected = True
+                    rejection_reason = f"returned_package '{ret_pkg}' does not contain footprint '{req_fp}'"
+
+        if stock <= 0:
+            rejected = True
+            rejection_reason = rejection_reason or f"stock is {stock} <= 0"
+
+        if rejected:
+            item = dict(item)
+            item["lcsc_code"] = "UNVERIFIED"
+            item["rejected"] = True
+            item["rejection_reason"] = rejection_reason
+
+        table[key_str] = item
     return table
 
 
@@ -120,26 +152,54 @@ def resolve_lcsc_code(val: str, pkg: str, mpn: str, table: dict[str, dict[str, A
     if table is None:
         table = load_verified_lcsc_table()
 
-    # 1. Match by MPN first
-    if mpn and mpn in table:
-        return table[mpn]["lcsc_code"]
-    for k, entry in table.items():
-        if mpn and (k == mpn or mpn.startswith(k)):
-            return entry["lcsc_code"]
+    v_clean = val.strip() if val else ""
+    p_clean = pkg.strip() if pkg else ""
+    m_clean = mpn.strip() if mpn else ""
+    fp_short = p_clean.split(":")[-1] if ":" in p_clean else p_clean
 
-    # 2. Match by key combining val and pkg
-    v_clean = val.strip()
-    p_clean = pkg.strip()
-    val_pkg = f"{v_clean}_{p_clean}"
-    if val_pkg in table:
-        return table[val_pkg]["lcsc_code"]
+    from src.bom.generator import _normalize_package
+    norm_pkg = _normalize_package(p_clean) or ""
 
-    # 3. Match by value
-    if v_clean in table:
-        return table[v_clean]["lcsc_code"]
+    # Priority 1: Direct key lookup
+    for cand in [
+        f"{m_clean}|{p_clean}",
+        f"{m_clean}|{fp_short}",
+        f"{m_clean}|{norm_pkg}",
+        f"{v_clean}|{p_clean}",
+        f"{v_clean}|{fp_short}",
+        f"{v_clean}|{norm_pkg}",
+    ]:
+        if cand in table:
+            code = table[cand].get("lcsc_code", "UNVERIFIED")
+            if code and code != "UNVERIFIED":
+                return code
+
+    # Priority 2: Fuzzy key lookup across table
     for k, entry in table.items():
-        if k.lower() == v_clean.lower():
-            return entry["lcsc_code"]
+        if "|" in k:
+            k_val, k_fp = k.split("|", 1)
+            k_val = k_val.strip()
+            k_fp = k_fp.strip()
+            val_match = (m_clean and k_val == m_clean) or (v_clean and k_val == v_clean)
+            fp_match = (
+                k_fp.lower() in p_clean.lower()
+                or k_fp.lower() in fp_short.lower()
+                or (norm_pkg and k_fp.lower() == norm_pkg.lower())
+            )
+            if val_match and fp_match:
+                code = entry.get("lcsc_code", "UNVERIFIED")
+                if code and code != "UNVERIFIED":
+                    return code
+
+    # Priority 3: Bare MPN / value fallback if present in table
+    if m_clean and m_clean in table:
+        code = table[m_clean].get("lcsc_code", "UNVERIFIED")
+        if code and code != "UNVERIFIED":
+            return code
+    if v_clean and v_clean in table:
+        code = table[v_clean].get("lcsc_code", "UNVERIFIED")
+        if code and code != "UNVERIFIED":
+            return code
 
     # No generated/fallback codes allowed: return UNVERIFIED
     return "UNVERIFIED"
@@ -729,6 +789,7 @@ def package_fab_release(
     date_code: str | None = None,
     circuit: SynthesizedCircuit | None = None,
     include_lcsc: bool = False,
+    strict_lcsc: bool = False,
 ) -> FabReleaseBundle:
     """Package the 3 Bogatin Chapter 24 manufacturing deliverables:
 
@@ -912,6 +973,8 @@ def package_fab_release(
                 row.append(lcsc_code)
                 if lcsc_code == "UNVERIFIED":
                     unverified_lcsc_rows.append(f"{ref_str}: val='{val}' mpn='{mpn}' pkg='{pkg}'")
+                    if strict_lcsc:
+                        raise ValueError(f"BOM emission refused: unverified LCSC part for {ref_str} (val='{val}', pkg='{pkg}', mpn='{mpn}')")
             row.append(len(refs))
             writer.writerow(row)
 

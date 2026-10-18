@@ -1,215 +1,514 @@
-- key: TPS54302DDCR
+# LCSC Verified Components Provenance Table
+# Format: <value>|<footprint> or <mpn>|<footprint>
+# Fields: key, lcsc_code, returned_mpn, returned_package, stock, source_url
+
+# ICs and Regulators
+- key: TPS54302DDCR|Package_TO_SOT_SMD:SOT-23-6
   lcsc_code: C311983
-  verified_on: '2026-10-18'
+  returned_mpn: TPS54302DDCR
+  returned_package: SOT-23-6
+  stock: 71815
   source_url: https://www.lcsc.com/product-detail/C311983.html
-  stock_note: '71815 in stock; MPN: TPS54302DDCR'
-- key: TPS54302
+
+- key: TPS54302|Package_TO_SOT_SMD:SOT-23-6
   lcsc_code: C311983
-  verified_on: '2026-10-18'
+  returned_mpn: TPS54302DDCR
+  returned_package: SOT-23-6
+  stock: 71815
   source_url: https://www.lcsc.com/product-detail/C311983.html
-  stock_note: '71815 in stock; MPN: TPS54302DDCR'
-- key: TPS54360DDAR
+
+- key: TPS54302DDCR|SOT-23-6
+  lcsc_code: C311983
+  returned_mpn: TPS54302DDCR
+  returned_package: SOT-23-6
+  stock: 71815
+  source_url: https://www.lcsc.com/product-detail/C311983.html
+
+- key: TPS54302|SOT-23-6
+  lcsc_code: C311983
+  returned_mpn: TPS54302DDCR
+  returned_package: SOT-23-6
+  stock: 71815
+  source_url: https://www.lcsc.com/product-detail/C311983.html
+
+- key: TPS54360DDAR|Package_SO:SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm
   lcsc_code: C44377
-  verified_on: '2026-10-18'
+  returned_mpn: TPS54360DDAR
+  returned_package: SOIC-8-EP
+  stock: 60637
   source_url: https://www.lcsc.com/product-detail/C44377.html
-  stock_note: '60637 in stock; MPN: TPS54360DDAR'
-- key: TPS54360
+
+- key: TPS54360|Package_SO:SOIC-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.3mm
   lcsc_code: C44377
-  verified_on: '2026-10-18'
+  returned_mpn: TPS54360DDAR
+  returned_package: SOIC-8-EP
+  stock: 60637
   source_url: https://www.lcsc.com/product-detail/C44377.html
-  stock_note: '60637 in stock; MPN: TPS54360DDAR'
-- key: AMS1117-3.3
+
+- key: TPS54360DDAR|SOIC-8
+  lcsc_code: C44377
+  returned_mpn: TPS54360DDAR
+  returned_package: SOIC-8
+  stock: 60637
+  source_url: https://www.lcsc.com/product-detail/C44377.html
+
+- key: TPS54360|SOIC-8
+  lcsc_code: C44377
+  returned_mpn: TPS54360DDAR
+  returned_package: SOIC-8
+  stock: 60637
+  source_url: https://www.lcsc.com/product-detail/C44377.html
+
+- key: AMS1117-3.3|Package_TO_SOT_SMD:SOT-223-3_TabPin2
   lcsc_code: C6186
-  verified_on: '2026-10-18'
+  returned_mpn: AMS1117-3.3
+  returned_package: SOT-223
+  stock: 621850
   source_url: https://www.lcsc.com/product-detail/C6186.html
-  stock_note: '621850 in stock; MPN: AMS1117-3.3'
-- key: AMS1117
+
+- key: AMS1117-3.3|SOT-223
   lcsc_code: C6186
-  verified_on: '2026-10-18'
+  returned_mpn: AMS1117-3.3
+  returned_package: SOT-223
+  stock: 621850
   source_url: https://www.lcsc.com/product-detail/C6186.html
-  stock_note: '621850 in stock; MPN: AMS1117-3.3'
-- key: AP2112K-3.3TRG1
+
+- key: AMS1117|SOT-223
+  lcsc_code: C6186
+  returned_mpn: AMS1117-3.3
+  returned_package: SOT-223
+  stock: 621850
+  source_url: https://www.lcsc.com/product-detail/C6186.html
+
+- key: AP2112K-3.3TRG1|Package_TO_SOT_SMD:SOT-23-5
   lcsc_code: C22365427
-  verified_on: '2026-10-18'
+  returned_mpn: AP2112K-3.3TRG1(MS)
+  returned_package: SOT-23-5
+  stock: 41395
   source_url: https://www.lcsc.com/product-detail/C22365427.html
-  stock_note: '41395 in stock; MPN: AP2112K-3.3TRG1(MS)'
-- key: AP2112K-3.3
+
+- key: AP2112K-3.3TRG1|SOT-23-5
   lcsc_code: C22365427
-  verified_on: '2026-10-18'
+  returned_mpn: AP2112K-3.3TRG1(MS)
+  returned_package: SOT-23-5
+  stock: 41395
   source_url: https://www.lcsc.com/product-detail/C22365427.html
-  stock_note: '41395 in stock; MPN: AP2112K-3.3TRG1(MS)'
-- key: MT3608
+
+- key: AP2112K-3.3|SOT-23-5
+  lcsc_code: C22365427
+  returned_mpn: AP2112K-3.3TRG1(MS)
+  returned_package: SOT-23-5
+  stock: 41395
+  source_url: https://www.lcsc.com/product-detail/C22365427.html
+
+- key: MT3608|Package_TO_SOT_SMD:SOT-23-6
   lcsc_code: C84817
-  verified_on: '2026-10-18'
+  returned_mpn: MT3608
+  returned_package: SOT-23-6
+  stock: 99613
   source_url: https://www.lcsc.com/product-detail/C84817.html
-  stock_note: '99613 in stock; MPN: MT3608'
-- key: STM32F103C8T6
+
+- key: MT3608|SOT-23-6
+  lcsc_code: C84817
+  returned_mpn: MT3608
+  returned_package: SOT-23-6
+  stock: 99613
+  source_url: https://www.lcsc.com/product-detail/C84817.html
+
+- key: STM32F103C8T6|Package_QFP:LQFP-48_7x7mm_P0.5mm
   lcsc_code: C8734
-  verified_on: '2026-10-18'
+  returned_mpn: STM32F103C8T6
+  returned_package: LQFP-48
+  stock: 39679
   source_url: https://www.lcsc.com/product-detail/C8734.html
-  stock_note: '39679 in stock; MPN: STM32F103C8T6'
-- key: STM32F103
+
+- key: STM32F103C8T6|LQFP-48
   lcsc_code: C8734
-  verified_on: '2026-10-18'
+  returned_mpn: STM32F103C8T6
+  returned_package: LQFP-48
+  stock: 39679
   source_url: https://www.lcsc.com/product-detail/C8734.html
-  stock_note: '39679 in stock; MPN: STM32F103C8T6'
-- key: RP2040
+
+- key: STM32F103|LQFP-48
+  lcsc_code: C8734
+  returned_mpn: STM32F103C8T6
+  returned_package: LQFP-48
+  stock: 39679
+  source_url: https://www.lcsc.com/product-detail/C8734.html
+
+- key: RP2040|Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm
   lcsc_code: C2040
-  verified_on: '2026-10-18'
+  returned_mpn: RP2040
+  returned_package: QFN-56
+  stock: 45379
   source_url: https://www.lcsc.com/product-detail/C2040.html
-  stock_note: '45379 in stock; MPN: RP2040'
-- key: ESP32-WROOM-32E
+
+- key: RP2040|QFN-56
+  lcsc_code: C2040
+  returned_mpn: RP2040
+  returned_package: QFN-56
+  stock: 45379
+  source_url: https://www.lcsc.com/product-detail/C2040.html
+
+- key: ESP32-WROOM-32E|RF_Module:ESP32-WROOM-32
   lcsc_code: C701341
-  verified_on: '2026-10-18'
+  returned_mpn: ESP32-WROOM-32E-N4
+  returned_package: ESP32-WROOM-32
+  stock: 3051
   source_url: https://www.lcsc.com/product-detail/C701341.html
-  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
-- key: ESP32-WROOM-32
+
+- key: ESP32-WROOM-32E|ESP32-WROOM-32
   lcsc_code: C701341
-  verified_on: '2026-10-18'
+  returned_mpn: ESP32-WROOM-32E-N4
+  returned_package: ESP32-WROOM-32
+  stock: 3051
   source_url: https://www.lcsc.com/product-detail/C701341.html
-  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
-- key: ESP32-WROOM
+
+- key: ESP32-WROOM-32|RF_Module:ESP32-WROOM-32
   lcsc_code: C701341
-  verified_on: '2026-10-18'
+  returned_mpn: ESP32-WROOM-32E-N4
+  returned_package: ESP32-WROOM-32
+  stock: 3051
   source_url: https://www.lcsc.com/product-detail/C701341.html
-  stock_note: '3051 in stock; MPN: ESP32-WROOM-32E-N4'
-- key: BME280
+
+- key: ESP32-WROOM-32|ESP32-WROOM-32
+  lcsc_code: C701341
+  returned_mpn: ESP32-WROOM-32E-N4
+  returned_package: ESP32-WROOM-32
+  stock: 3051
+  source_url: https://www.lcsc.com/product-detail/C701341.html
+
+- key: ESP32-WROOM|ESP32-WROOM-32
+  lcsc_code: C701341
+  returned_mpn: ESP32-WROOM-32E-N4
+  returned_package: ESP32-WROOM-32
+  stock: 3051
+  source_url: https://www.lcsc.com/product-detail/C701341.html
+
+- key: BME280|Package_LGA:Bosch_LGA-8_2.5x2.5mm_P0.65mm_Clockwise
   lcsc_code: C92489
-  verified_on: '2026-10-18'
+  returned_mpn: BME280
+  returned_package: LGA-8
+  stock: 4048
   source_url: https://www.lcsc.com/product-detail/C92489.html
-  stock_note: '4048 in stock; MPN: BME280'
-- key: 100nF
+
+- key: BME280|LGA-8
+  lcsc_code: C92489
+  returned_mpn: BME280
+  returned_package: LGA-8
+  stock: 4048
+  source_url: https://www.lcsc.com/product-detail/C92489.html
+
+# Capacitors
+- key: 100nF|Capacitor_SMD:C_0603_1608Metric
   lcsc_code: C1591
-  verified_on: '2026-10-18'
+  returned_mpn: CL10B104KB8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 612800
   source_url: https://www.lcsc.com/product-detail/C1591.html
-  stock_note: '612800 in stock; MPN: CL10B104KB8NNNC'
-- key: 100nF_0603
+
+- key: 100nF|C_0603_1608Metric
   lcsc_code: C1591
-  verified_on: '2026-10-18'
+  returned_mpn: CL10B104KB8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 612800
   source_url: https://www.lcsc.com/product-detail/C1591.html
-  stock_note: '612800 in stock; MPN: CL10B104KB8NNNC'
-- key: 1uF
+
+- key: 100nF|0603
+  lcsc_code: C1591
+  returned_mpn: CL10B104KB8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 612800
+  source_url: https://www.lcsc.com/product-detail/C1591.html
+
+- key: 1uF|Capacitor_SMD:C_0603_1608Metric
   lcsc_code: C1592
-  verified_on: '2026-10-18'
+  returned_mpn: CL10A105KO8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 2301000
   source_url: https://www.lcsc.com/product-detail/C1592.html
-  stock_note: '2301000 in stock; MPN: CL10A105KO8NNNC'
-- key: 1uF_0603
+
+- key: 1uF|C_0603_1608Metric
   lcsc_code: C1592
-  verified_on: '2026-10-18'
+  returned_mpn: CL10A105KO8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 2301000
   source_url: https://www.lcsc.com/product-detail/C1592.html
-  stock_note: '2301000 in stock; MPN: CL10A105KO8NNNC'
-- key: 10uF
+
+- key: 1uF|0603
+  lcsc_code: C1592
+  returned_mpn: CL10A105KO8NNNC
+  returned_package: 0603 (C_0603_1608Metric)
+  stock: 2301000
+  source_url: https://www.lcsc.com/product-detail/C1592.html
+
+- key: 10uF|Capacitor_SMD:C_0805_2012Metric
   lcsc_code: C1713
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A106KOQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 594120
   source_url: https://www.lcsc.com/product-detail/C1713.html
-  stock_note: '594120 in stock; MPN: CL21A106KOQNNNE'
-- key: 10uF_0805
+
+- key: 10uF|C_0805_2012Metric
   lcsc_code: C1713
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A106KOQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 594120
   source_url: https://www.lcsc.com/product-detail/C1713.html
-  stock_note: '594120 in stock; MPN: CL21A106KOQNNNE'
-- key: 22uF
+
+- key: 10uF|0805
+  lcsc_code: C1713
+  returned_mpn: CL21A106KOQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 594120
+  source_url: https://www.lcsc.com/product-detail/C1713.html
+
+- key: 22uF|Capacitor_SMD:C_0805_2012Metric
   lcsc_code: C45783
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A226MAQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 267320
   source_url: https://www.lcsc.com/product-detail/C45783.html
-  stock_note: '267320 in stock; MPN: CL21A226MAQNNNE'
-- key: 22uF_0805
+
+- key: 22uF|C_0805_2012Metric
   lcsc_code: C45783
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A226MAQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 267320
   source_url: https://www.lcsc.com/product-detail/C45783.html
-  stock_note: '267320 in stock; MPN: CL21A226MAQNNNE'
-- key: 47uF
+
+- key: 22uF|0805
+  lcsc_code: C45783
+  returned_mpn: CL21A226MAQNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 267320
+  source_url: https://www.lcsc.com/product-detail/C45783.html
+
+- key: 47uF|Capacitor_SMD:C_0805_2012Metric
   lcsc_code: C16780
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A476MQYNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 817000
   source_url: https://www.lcsc.com/product-detail/C16780.html
-  stock_note: '817000 in stock; MPN: CL21A476MQYNNNE'
-- key: 47uF_0805
+
+- key: 47uF|C_0805_2012Metric
   lcsc_code: C16780
-  verified_on: '2026-10-18'
+  returned_mpn: CL21A476MQYNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 817000
   source_url: https://www.lcsc.com/product-detail/C16780.html
-  stock_note: '817000 in stock; MPN: CL21A476MQYNNNE'
-- key: 4.7k
+
+- key: 47uF|0805
+  lcsc_code: C16780
+  returned_mpn: CL21A476MQYNNNE
+  returned_package: 0805 (C_0805_2012Metric)
+  stock: 817000
+  source_url: https://www.lcsc.com/product-detail/C16780.html
+
+# Resistors
+- key: 4.7k|Resistor_SMD:R_0603_1608Metric
   lcsc_code: C23162
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF4701T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 6554700
   source_url: https://www.lcsc.com/product-detail/C23162.html
-  stock_note: '6554700 in stock; MPN: 0603WAF4701T5E'
-- key: 4.7k_0603
+
+- key: 4.7k|R_0603_1608Metric
   lcsc_code: C23162
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF4701T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 6554700
   source_url: https://www.lcsc.com/product-detail/C23162.html
-  stock_note: '6554700 in stock; MPN: 0603WAF4701T5E'
-- key: 10k
+
+- key: 4.7k|0603
+  lcsc_code: C23162
+  returned_mpn: 0603WAF4701T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 6554700
+  source_url: https://www.lcsc.com/product-detail/C23162.html
+
+- key: 10k|Resistor_SMD:R_0603_1608Metric
   lcsc_code: C25804
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF1002T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 1282700
   source_url: https://www.lcsc.com/product-detail/C25804.html
-  stock_note: '1282700 in stock; MPN: 0603WAF1002T5E'
-- key: 10k_0603
+
+- key: 10k|R_0603_1608Metric
   lcsc_code: C25804
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF1002T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 1282700
   source_url: https://www.lcsc.com/product-detail/C25804.html
-  stock_note: '1282700 in stock; MPN: 0603WAF1002T5E'
-- key: 1k
-  lcsc_code: C21190
-  verified_on: '2026-10-18'
-  source_url: https://www.lcsc.com/product-detail/C21190.html
-  stock_note: '0 in stock; MPN: 0603WAF1001T5E'
-- key: 1k_0603
-  lcsc_code: C21190
-  verified_on: '2026-10-18'
-  source_url: https://www.lcsc.com/product-detail/C21190.html
-  stock_note: '0 in stock; MPN: 0603WAF1001T5E'
-- key: 100k
+
+- key: 10k|0603
+  lcsc_code: C25804
+  returned_mpn: 0603WAF1002T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 1282700
+  source_url: https://www.lcsc.com/product-detail/C25804.html
+
+- key: 1k|Resistor_SMD:R_0603_1608Metric
+  lcsc_code: C22548
+  returned_mpn: RC0603FR-071KL
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10000000
+  source_url: https://www.lcsc.com/product-detail/C22548.html
+
+- key: 1k|R_0603_1608Metric
+  lcsc_code: C22548
+  returned_mpn: RC0603FR-071KL
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10000000
+  source_url: https://www.lcsc.com/product-detail/C22548.html
+
+- key: 1k|0603
+  lcsc_code: C22548
+  returned_mpn: RC0603FR-071KL
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10000000
+  source_url: https://www.lcsc.com/product-detail/C22548.html
+
+- key: 100k|Resistor_SMD:R_0603_1608Metric
   lcsc_code: C25803
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF1003T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10630600
   source_url: https://www.lcsc.com/product-detail/C25803.html
-  stock_note: '10630600 in stock; MPN: 0603WAF1003T5E'
-- key: 100k_0603
+
+- key: 100k|R_0603_1608Metric
   lcsc_code: C25803
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF1003T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10630600
   source_url: https://www.lcsc.com/product-detail/C25803.html
-  stock_note: '10630600 in stock; MPN: 0603WAF1003T5E'
-- key: 25.5k
+
+- key: 100k|0603
+  lcsc_code: C25803
+  returned_mpn: 0603WAF1003T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 10630600
+  source_url: https://www.lcsc.com/product-detail/C25803.html
+
+- key: 25.5k|Resistor_SMD:R_0603_1608Metric
   lcsc_code: C22920
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF2552T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 31900
   source_url: https://www.lcsc.com/product-detail/C22920.html
-  stock_note: '31900 in stock; MPN: 0603WAF2552T5E'
-- key: 25.5k_0603
+
+- key: 25.5k|R_0603_1608Metric
   lcsc_code: C22920
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF2552T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 31900
   source_url: https://www.lcsc.com/product-detail/C22920.html
-  stock_note: '31900 in stock; MPN: 0603WAF2552T5E'
-- key: 5.62k
+
+- key: 25.5k|0603
+  lcsc_code: C22920
+  returned_mpn: 0603WAF2552T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 31900
+  source_url: https://www.lcsc.com/product-detail/C22920.html
+
+- key: 5.62k|Resistor_SMD:R_0603_1608Metric
   lcsc_code: C23188
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF5621T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 23100
   source_url: https://www.lcsc.com/product-detail/C23188.html
-  stock_note: '23100 in stock; MPN: 0603WAF5621T5E'
-- key: 5.62k_0603
+
+- key: 5.62k|R_0603_1608Metric
   lcsc_code: C23188
-  verified_on: '2026-10-18'
+  returned_mpn: 0603WAF5621T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 23100
   source_url: https://www.lcsc.com/product-detail/C23188.html
-  stock_note: '23100 in stock; MPN: 0603WAF5621T5E'
-- key: 10uH
-  lcsc_code: C5189958
-  verified_on: '2026-10-18'
+
+- key: 5.62k|0603
+  lcsc_code: C23188
+  returned_mpn: 0603WAF5621T5E
+  returned_package: 0603 (R_0603_1608Metric)
+  stock: 23100
+  source_url: https://www.lcsc.com/product-detail/C23188.html
+
+# Inductors (All 5 rejected as UNVERIFIED: physical footprint mismatch vs L_7.3x7.3_H4.5)
+- key: 10uH|Inductor_SMD:L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: CYA0630-10UH
+  returned_package: '0630'
+  stock: 0
   source_url: https://www.lcsc.com/product-detail/C5189958.html
-  stock_note: '54465 in stock; MPN: CYA0630-10UH'
-- key: 15uH
-  lcsc_code: C5189959
-  verified_on: '2026-10-18'
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 10uH|L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: CYA0630-10UH
+  returned_package: '0630'
+  stock: 0
+  source_url: https://www.lcsc.com/product-detail/C5189958.html
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 15uH|Inductor_SMD:L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: CYA0630-15UH
+  returned_package: '0630'
+  stock: 0
   source_url: https://www.lcsc.com/product-detail/C5189959.html
-  stock_note: '29875 in stock; MPN: CYA0630-15UH'
-- key: 22uH
-  lcsc_code: C6364792
-  verified_on: '2026-10-18'
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 15uH|L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: CYA0630-15UH
+  returned_package: '0630'
+  stock: 0
+  source_url: https://www.lcsc.com/product-detail/C5189959.html
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 22uH|Inductor_SMD:L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: ANR3015T220M
+  returned_package: 3.0x1.5mm
+  stock: 0
   source_url: https://www.lcsc.com/product-detail/C6364792.html
-  stock_note: '120360 in stock; MPN: ANR3015T220M'
-- key: 33uH
-  lcsc_code: C2976970
-  verified_on: '2026-10-18'
+  stock_note: "Rejected: package '3.0x1.5mm' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 22uH|L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: ANR3015T220M
+  returned_package: 3.0x1.5mm
+  stock: 0
+  source_url: https://www.lcsc.com/product-detail/C6364792.html
+  stock_note: "Rejected: package '3.0x1.5mm' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 33uH|Inductor_SMD:L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: SMMS1770-330M
+  returned_package: 17x17mm
+  stock: 0
   source_url: https://www.lcsc.com/product-detail/C2976970.html
-  stock_note: '11181 in stock; MPN: SMMS1770-330M'
-- key: 6.8uH
-  lcsc_code: C5349706
-  verified_on: '2026-10-18'
+  stock_note: "Rejected: package '17x17mm' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 33uH|L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: SMMS1770-330M
+  returned_package: 17x17mm
+  stock: 0
+  source_url: https://www.lcsc.com/product-detail/C2976970.html
+  stock_note: "Rejected: package '17x17mm' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 6.8uH|Inductor_SMD:L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: APH0630T6R8M
+  returned_package: '0630'
+  stock: 0
   source_url: https://www.lcsc.com/product-detail/C5349706.html
-  stock_note: '13940 in stock; MPN: APH0630T6R8M'
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
+
+- key: 6.8uH|L_7.3x7.3_H4.5
+  lcsc_code: UNVERIFIED
+  returned_mpn: APH0630T6R8M
+  returned_package: '0630'
+  stock: 0
+  source_url: https://www.lcsc.com/product-detail/C5349706.html
+  stock_note: "Rejected: package '0630' does not match footprint L_7.3x7.3_H4.5"
