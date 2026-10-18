@@ -210,17 +210,32 @@ def run_all_gates(
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_erc:
                 tmp_erc_path = Path(tmp_erc.name)
             try:
-                cmd = ["kicad-cli", "sch", "erc", "--format", "json", "-o", str(tmp_erc_path), str(sch_p)]
+                cmd = ["kicad-cli", "sch", "erc", "--format", "json", "--severity-all", "-o", str(tmp_erc_path), str(sch_p)]
                 proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
                 erc_errors: list[str] = []
+                # Explicit allow-list for KiCad ERC warnings:
+                # - lib_symbol_mismatch: Embedded schematic symbols differ from system KiCad libraries
+                # - lib_symbol_issues: Embedded library prefix (e.g. Peripheral, Sensor) not in global sym-lib-table
+                # - endpoint_off_grid: Metric mm layout coordinates vs KiCad 50-mil schematic grid
+                ALLOWED_ERC_WARNINGS = {
+                    "lib_symbol_mismatch",
+                    "lib_symbol_issues",
+                    "endpoint_off_grid",
+                }
                 if tmp_erc_path.is_file() and tmp_erc_path.stat().st_size > 0:
                     erc_data = json.loads(tmp_erc_path.read_text(encoding="utf-8"))
                     violations = list(erc_data.get("violations", []))
                     for sheet in erc_data.get("sheets", []):
                         violations.extend(sheet.get("violations", []))
                     for v in violations:
-                        if v.get("severity") == "error":
-                            erc_errors.append(f"{v.get('type')}: {v.get('description')}")
+                        v_type = v.get("type", "")
+                        v_sev = v.get("severity", "")
+                        v_desc = v.get("description", "")
+                        if v_sev == "error":
+                            erc_errors.append(f"{v_type}: {v_desc}")
+                        elif v_sev == "warning":
+                            if v_type not in ALLOWED_ERC_WARNINGS:
+                                erc_errors.append(f"Unallowed warning {v_type}: {v_desc}")
                     g5_pass = (len(erc_errors) == 0)
                     report["gates"]["gate_5_kicad_erc"] = {
                         "status": "PASS" if g5_pass else "FAIL",
@@ -230,7 +245,7 @@ def run_all_gates(
                 else:
                     g5_pass = False
                     report["gates"]["gate_5_kicad_erc"] = {
-                        "status": "UNDETERMINED" if proc.returncode != 0 else "FAIL",
+                        "status": "FAIL",
                         "errors_count": 1,
                         "errors": [f"ERC report missing or empty (proc returncode={proc.returncode})"],
                     }
@@ -276,7 +291,7 @@ def run_all_gates(
                         unrouted_tmp = pcb_p.with_stem(f"{pcb_p.stem}_unrouted")
                         unrouted_tmp.write_text(txt_unrouted, encoding="utf-8")
                         try:
-                            outcome = roundtrip_routing(unrouted_tmp, output_path=routed_file)
+                            roundtrip_routing(unrouted_tmp, output_path=routed_file)
                             if routed_file.is_file():
                                 target_pcb = routed_file
                                 shutil.copy2(routed_file, pcb_p)
@@ -297,17 +312,31 @@ def run_all_gates(
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp_drc:
                 tmp_drc_path = Path(tmp_drc.name)
             try:
-                cmd = [kicad_bin, "pcb", "drc", "--format", "json", "--refill-zones", "-o", str(tmp_drc_path), str(target_pcb)]
+                cmd = [kicad_bin, "pcb", "drc", "--format", "json", "--severity-all", "--refill-zones", "-o", str(tmp_drc_path), str(target_pcb)]
                 proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+                # Explicit allow-list for KiCad DRC warnings:
+                # - lib_footprint_mismatch: Synthesized footprints embedded directly in board vs system KiCad library
+                ALLOWED_DRC_WARNINGS = {
+                    "lib_footprint_mismatch",
+                }
                 if tmp_drc_path.is_file() and tmp_drc_path.stat().st_size > 0:
                     drc_data = json.loads(tmp_drc_path.read_text(encoding="utf-8"))
                     for v in drc_data.get("violations", []):
-                        if v.get("severity") == "error":
-                            drc_errors.append(f"{v.get('type')}: {v.get('description')}")
+                        v_type = v.get("type", "")
+                        v_sev = v.get("severity", "")
+                        v_desc = v.get("description", "")
+                        if v_sev == "error":
+                            drc_errors.append(f"{v_type}: {v_desc}")
+                        elif v_sev == "warning":
+                            if v_type not in ALLOWED_DRC_WARNINGS:
+                                drc_errors.append(f"Unallowed warning {v_type}: {v_desc}")
                     for u in drc_data.get("unconnected_items", []):
                         unconnected.append(u.get("description", "Missing connection"))
+                    g6_pass = (len(drc_errors) == 0 and len(unconnected) == 0)
+                else:
+                    g6_pass = False
+                    drc_errors.append(f"DRC report missing or empty (proc returncode={proc.returncode})")
 
-                g6_pass = (len(drc_errors) == 0 and len(unconnected) == 0)
                 _GATE6_DRC_CACHE[drc_hash] = (copy.deepcopy(drc_errors), copy.deepcopy(unconnected))
             except Exception as e:
                 g6_pass = False

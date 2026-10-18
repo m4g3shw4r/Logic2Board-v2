@@ -123,12 +123,14 @@ def transform_pin_coord(
     sx, sy: Symbol position in schematic
     srot: Symbol rotation in degrees
     px, py: Relative pin offset in symbol definition
+    
+    KiCad symbol local coordinates have +Y pointing UP while schematic sheet has +Y pointing DOWN.
     """
     rad = math.radians(srot % 360)
     cos_a = round(math.cos(rad), 6)
     sin_a = round(math.sin(rad), 6)
     wx = sx + px * cos_a - py * sin_a
-    wy = sy + px * sin_a + py * cos_a
+    wy = sy - (px * sin_a + py * cos_a)
     return (wx, wy)
 
 

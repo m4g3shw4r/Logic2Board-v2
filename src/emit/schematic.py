@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 from pathlib import Path
+import re
 import uuid
 from typing import Any
 
@@ -80,8 +81,35 @@ def _pin_relative_pos(comp_lib: str, pin_num: str, idx: int, total_pins: int) ->
     return (7.62, ((idx - half) - (half - 1) / 2.0) * 2.54, 180)
 
 
-def _pin_elec_type(pin_name: str) -> str:
-    """Return passive for all schematic pins to avoid false KiCad ERC power_pin_not_driven errors."""
+def _pin_elec_type(pin: Any, comp: ComponentInstance | None = None) -> str:
+    """Return electrical pin type (power_in, power_out, output, input, bidirectional, passive)."""
+    # 1. Explicit electrical_type on PinConnection
+    if hasattr(pin, "electrical_type") and getattr(pin, "electrical_type", None):
+        t = str(getattr(pin, "electrical_type")).lower()
+        if t in ("power_in", "power_out", "output", "input", "bidirectional", "passive"):
+            return t
+
+    pin_name = pin.pin_name if hasattr(pin, "pin_name") else str(pin)
+    p_up = pin_name.upper().strip()
+
+    # Passives (resistors, caps, inductors, test points, connectors) are passive
+    if comp is not None:
+        ref_prefix = re.sub(r"[0-9]+", "", getattr(comp, "ref", "")).upper()
+        if ref_prefix in ("R", "C", "L", "TP", "J", "JP"):
+            return "passive"
+
+    # IC / active component pin classifications
+    if p_up in ("GND", "VSS", "VIN", "VCC", "VDD", "VBAT", "ADC_AVDD", "USB_VDD", "IOVDD") or p_up.startswith("VDD_") or p_up.startswith("DVDD_") or p_up.startswith("IOVDD_"):
+        return "power_in"
+    if p_up in ("VOUT", "VREG_VOUT"):
+        return "power_out"
+    if p_up in ("SW", "TX", "CLKOUT"):
+        return "output"
+    if p_up in ("FB", "EN", "BOOT", "COMP", "RT", "SYNC", "RESET", "NRST", "BOOT0", "TESTEN", "RX"):
+        return "input"
+    if p_up.startswith("IO") or p_up.startswith("GPIO") or p_up in ("SDA", "SCL", "SWDIO", "SWCLK", "USB_DP", "USB_DM", "D+", "D-"):
+        return "bidirectional"
+
     return "passive"
 
 
@@ -176,12 +204,30 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
 
         for idx, pin in enumerate(comp.pins):
             rx, ry, angle = _pin_relative_pos(comp.symbol_lib, pin.pin_number, idx, len(comp.pins))
-            etype = _pin_elec_type(pin.pin_name)
+            etype = _pin_elec_type(pin, comp)
             lines.append(f'        (pin {etype} line (at {rx:.2f} {ry:.2f} {angle}) (length 2.54)')
             lines.append(f'          (name "{pin.pin_name}" (effects (font (size 1.27 1.27))))')
             lines.append(f'          (number "{pin.pin_number}" (effects (font (size 1.27 1.27))))')
             lines.append('        )')
 
+        lines.append('      )')
+        lines.append('    )')
+
+    # Add power:PWR_FLAG definition if driven rails are present
+    all_net_names = {p.net_name for comp in circuit.components for p in comp.pins if p.net_name}
+    pwr_rails = [n for n in ["GND", "VIN", "VOUT", "3V3", "5V", "DVDD_1V1"] if n in all_net_names]
+
+    if pwr_rails:
+        lines.append('    (symbol "power:PWR_FLAG" (pin_names (offset 1.016)) (in_bom no) (on_board no)')
+        lines.append('      (property "Reference" "#PWR" (at 0 2.54 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append('      (property "Value" "PWR_FLAG" (at 0 -2.54 0) (effects (font (size 1.27 1.27))))')
+        lines.append('      (property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append('      (property "Datasheet" "~" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append('      (symbol "PWR_FLAG_1_1"')
+        lines.append('        (pin power_out line (at 0.00 0.00 90) (length 0)')
+        lines.append('          (name "pwr" (effects (font (size 1.27 1.27))))')
+        lines.append('          (number "1" (effects (font (size 1.27 1.27))))')
+        lines.append('        )')
         lines.append('      )')
         lines.append('    )')
 
@@ -217,7 +263,7 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
 
             rx, ry, angle = _pin_relative_pos(comp.symbol_lib, pin.pin_number, idx, len(comp.pins))
             pin_x = cx + rx
-            pin_y = cy + ry
+            pin_y = cy - ry
 
             is_nc = (
                 not pin.net_name
@@ -239,11 +285,11 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
                     lbl_justify = "right"
                 elif angle == 90:
                     wire_end_x = pin_x
-                    wire_end_y = pin_y - 5.08
+                    wire_end_y = pin_y + 5.08
                     lbl_justify = "left"
                 else:  # 270
                     wire_end_x = pin_x
-                    wire_end_y = pin_y + 5.08
+                    wire_end_y = pin_y - 5.08
                     lbl_justify = "left"
 
                 wires.append(f'  (wire (pts (xy {pin_x:.2f} {pin_y:.2f}) (xy {wire_end_x:.2f} {wire_end_y:.2f})) (stroke (width 0) (type default)))')
@@ -260,6 +306,29 @@ def generate_schematic_sexpr(circuit: SynthesizedCircuit) -> str:
     lines.extend(wires)
     lines.extend(labels)
     lines.extend(no_connects)
+
+    # Add PWR_FLAG instances on driven rails
+    for i, rail_name in enumerate(pwr_rails):
+        flg_x = 30.0 + i * 15.0
+        flg_y = 30.0
+        flg_uuid = _deterministic_uuid(f"{circuit.name}-pwr-flag-{rail_name}")
+        flg_pin_uuid = _deterministic_uuid(f"{circuit.name}-pwr-flag-pin-{rail_name}")
+        lines.append(f'  (symbol (lib_id "power:PWR_FLAG") (at {flg_x:.2f} {flg_y:.2f} 0) (unit 1)')
+        lines.append('    (in_bom no) (on_board no) (dnp no)')
+        lines.append(f'    (uuid "{flg_uuid}")')
+        lines.append(f'    (property "Reference" "#FLG{i+1}" (at {flg_x:.2f} {flg_y:.2f} 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append(f'    (property "Value" "PWR_FLAG" (at {flg_x:.2f} {flg_y + 3.81:.2f} 0) (effects (font (size 1.27 1.27))))')
+        lines.append(f'    (property "Footprint" "" (at {flg_x:.2f} {flg_y:.2f} 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append(f'    (property "Datasheet" "~" (at {flg_x:.2f} {flg_y:.2f} 0) (effects (font (size 1.27 1.27)) hide))')
+        lines.append(f'    (pin "1" (uuid "{flg_pin_uuid}"))')
+        lines.append('    (instances')
+        lines.append(f'      (project "{circuit.name}"')
+        lines.append(f'        (path "/{sch_uuid}" (reference "#FLG{i+1}") (unit 1))')
+        lines.append('      )')
+        lines.append('    )')
+        lines.append('  )')
+        lines.append(f'  (wire (pts (xy {flg_x:.2f} {flg_y:.2f}) (xy {flg_x:.2f} {flg_y + 2.54:.2f})) (stroke (width 0) (type default)))')
+        lines.append(f'  (label "{rail_name}" (at {flg_x:.2f} {flg_y + 2.54:.2f} 0) (fields_autoplaced) (effects (font (size 1.27 1.27))))')
 
     # Sheet instance footer
     lines.append('  (sheet_instances')

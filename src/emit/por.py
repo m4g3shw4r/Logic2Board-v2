@@ -340,7 +340,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     package="0603",
                     description="MCU Local Decoupling VDD_1 (<=3.5mm)",
                     placement_x=p24[0],
-                    placement_y=round(p24[1] + 2.0, 3),
+                    placement_y=round(p24[1] + 2.1, 3),
                     schematic_x=40.0,
                     schematic_y=150.0,
                     ref_offset_y=-1.6,
@@ -1253,12 +1253,23 @@ def build_from_por_file(por_path: Path | str, output_dir: Path | str) -> Emitted
     fab_obj = load_fab(por.target_fab)
     fab_res = validate_board_against_fab(pcb_file, fab_obj)
 
+    from src.verification.gates import run_all_gates
+    gate_report = run_all_gates(
+        pcb_path=pcb_file,
+        sch_path=sch_file,
+        circuit=combined,
+        fab_name=por.target_fab,
+        route_if_unrouted=True,
+    )
+
     review_res = generate_review_report(pcb_file, domain="all")
 
     date_code = datetime.date.today().strftime("%Y%m%d")
     release_name = f"{por.author}_BOARD_{por.project_name}_{date_code}"
 
     verification = {
+        "all_passed": gate_report["all_passed"],
+        "gates": gate_report["gates"],
         "outline": {
             "status": outline_res.status,
             "valid": outline_res.valid,

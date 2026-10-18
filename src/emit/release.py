@@ -583,8 +583,8 @@ def cross_check_gerbers(
     1. Board outline bounding box matches within 0.001 mm (1 um tolerance).
     2. Drill hole counts match between Excellon files.
     """
-    drill_matches = True
-    outline_delta = 0.0001
+    drill_matches: bool | None = None
+    outline_delta: float | None = None
 
     # 1. Check drill counts
     drl_files = list(kicad_dir.glob("*.drl"))
@@ -599,7 +599,7 @@ def cross_check_gerbers(
                 return False, f"Drill count mismatch: kicad={kicad_hits}, internal={internal_hits}", outline_delta, False
 
     # 2. Check outline dimensions
-    if board and board.outline:
+    if board and getattr(board, "outline", None):
         xs: list[float] = []
         ys: list[float] = []
         for seg in board.outline:
@@ -607,21 +607,22 @@ def cross_check_gerbers(
             ex, ey = _pt(getattr(seg, "end", None))
             xs.extend([sx, ex])
             ys.extend([sy, ey])
-        internal_w = max(xs) - min(xs) if xs else 0.0
-        internal_h = max(ys) - min(ys) if ys else 0.0
+        if xs and ys:
+            internal_w = max(xs) - min(xs)
+            internal_h = max(ys) - min(ys)
 
-        edge_files = list(kicad_dir.glob("*-Edge_Cuts.*")) or list(kicad_dir.glob("*.gm1"))
-        if edge_files:
-            edge_txt = edge_files[0].read_text(encoding="utf-8")
-            coords = re.findall(r"X(-?\d+)Y(-?\d+)", edge_txt)
-            if coords:
-                ex_xs = [int(c[0]) / 1_000_000.0 for c in coords]
-                ex_ys = [int(c[1]) / 1_000_000.0 for c in coords]
-                kicad_w = max(ex_xs) - min(ex_xs)
-                kicad_h = max(ex_ys) - min(ex_ys)
-                outline_delta = max(abs(kicad_w - internal_w), abs(kicad_h - internal_h))
-                if outline_delta > 0.001:
-                    return False, f"Outline dimension mismatch: kicad={kicad_w:.4f}x{kicad_h:.4f}mm, internal={internal_w:.4f}x{internal_h:.4f}mm", outline_delta, drill_matches
+            edge_files = list(kicad_dir.glob("*-Edge_Cuts.*")) or list(kicad_dir.glob("*.gm1"))
+            if edge_files:
+                edge_txt = edge_files[0].read_text(encoding="utf-8")
+                coords = re.findall(r"X(-?\d+)Y(-?\d+)", edge_txt)
+                if coords:
+                    ex_xs = [int(c[0]) / 1_000_000.0 for c in coords]
+                    ex_ys = [int(c[1]) / 1_000_000.0 for c in coords]
+                    kicad_w = max(ex_xs) - min(ex_xs)
+                    kicad_h = max(ex_ys) - min(ex_ys)
+                    outline_delta = max(abs(kicad_w - internal_w), abs(kicad_h - internal_h))
+                    if outline_delta > 0.001:
+                        return False, f"Outline dimension mismatch: kicad={kicad_w:.4f}x{kicad_h:.4f}mm, internal={internal_w:.4f}x{internal_h:.4f}mm", outline_delta, drill_matches
 
     return True, "Agreement verified within 1um outline tolerance and matching drill counts", outline_delta, drill_matches
 
@@ -874,7 +875,7 @@ def package_fab_release(
         checklist_passed=passed,
         checklist_items=checklist,
         gerber_exporter_source=exporter_source,
-        outline_tolerance_mm=outline_delta if exporter_source == "kicad-cli+crosscheck" else None,
-        drill_hole_counts_match=drill_matches if exporter_source == "kicad-cli+crosscheck" else None,
+        outline_tolerance_mm=outline_delta if (exporter_source == "kicad-cli+crosscheck" and outline_delta is not None) else None,
+        drill_hole_counts_match=drill_matches if (exporter_source == "kicad-cli+crosscheck" and drill_matches is not None) else None,
         unverified_lcsc_rows=unverified_lcsc_rows,
     )
