@@ -337,6 +337,14 @@ def run_mutation_suite(
     pcb_p = Path(pcb_path)
     sch_p = Path(sch_path) if sch_path else None
 
+    # Route baseline PCB if unrouted before running control and generating mutants
+    run_all_gates(
+        pcb_path=pcb_p,
+        sch_path=sch_p,
+        fab_name=fab_name,
+        route_if_unrouted=True,
+    )
+
     pcb_orig = pcb_p.read_text(encoding="utf-8")
     sch_orig = sch_p.read_text(encoding="utf-8") if sch_p and sch_p.is_file() else None
 

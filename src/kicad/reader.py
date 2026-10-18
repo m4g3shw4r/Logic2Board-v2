@@ -716,7 +716,12 @@ def read_native(
 
     symbols = []
     for sym_node in children(root, "symbol"):
+        ref_obs = property_obs(sym_node, "Reference")
+        ref_val = ref_obs.value if ref_obs else None
         lib_id_obs = str_obs(sym_node, "lib_id")
+        if (ref_val and ref_val.startswith("#")) or (lib_id_obs and lib_id_obs.value == "power:PWR_FLAG"):
+            continue
+
         unit_obs = num_obs(sym_node, "unit")
         definitions = [lib for lib in lib_symbols if atoms(lib) and atoms(lib)[0] == lib_id_obs.value]
 

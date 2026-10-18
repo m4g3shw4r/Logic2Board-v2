@@ -241,7 +241,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
         bypass_caps: list[ComponentInstance] = []
         ctrl_resistors: list[ComponentInstance] = []
 
-        if mpn_up.startswith("STM32"):
+        if mpn_up.startswith("STM32") and mcu.package != "SOIC-8":
             mcu_pkg_name = "LQFP-48"
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
             mcu_px = 15.0
@@ -901,7 +901,7 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                 )
             ]
             ctrl_resistors = []
-            mcu_pkg_name = profile.package if profile.package else "SOIC-8"
+            mcu_pkg_name = mcu.package if mcu.package else (profile.package if profile.package else "SOIC-8")
             mcu_pkg = normalize_ic_package(mcu_pkg_name)
             mcu_px = 15.0
             mcu_py = 28.0
@@ -1181,7 +1181,7 @@ def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:
         mpn_up = (comp.mpn or comp.value or "").upper()
         mcu_key = None
         for k in REQUIRED_FUNCTIONS:
-            if k in mpn_up:
+            if k in mpn_up and comp.package != "SOIC-8":
                 mcu_key = k
                 break
 

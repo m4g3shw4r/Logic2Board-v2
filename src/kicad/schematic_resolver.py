@@ -314,7 +314,7 @@ def resolve_schematic_nets(
                             if point_on_segment(pin_pt[0], pin_pt[1], p1[0], p1[1], p2[0], p2[1]):
                                 uf.union(pin_pt, p1)
 
-                        if is_power and val_name:
+                        if is_power and val_name and val_name != "PWR_FLAG":
                             net_labels[pin_pt] = val_name
 
                         pin_to_point[(ref, p_num)] = pin_pt
