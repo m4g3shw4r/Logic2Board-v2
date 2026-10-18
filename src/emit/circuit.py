@@ -564,13 +564,22 @@ def synthesize_circuit(
 
     nets: list[NetInfo] = []
     for net in sorted(net_names):
-        if net.upper() in ("VIN", "VOUT", "+5V", "+3V3", "VCC"):
+        v_val: float | None = None
+        if net.upper() in ("VIN", "+5V", "5V", "+12V", "12V"):
             kind = "power"
+            v_val = vin
+        elif net.upper() in ("VOUT", "+3V3", "3V3", "+5V"):
+            kind = "power"
+            v_val = vout
+        elif net.upper() in ("DVDD_1V1", "1V1"):
+            kind = "power"
+            v_val = 1.1
         elif net.upper() in ("GND", "0", "VSS"):
             kind = "ground"
+            v_val = 0.0
         else:
             kind = "signal"
-        nets.append(NetInfo(name=net, kind=kind))
+        nets.append(NetInfo(name=net, kind=kind, voltage=v_val))
 
     return SynthesizedCircuit(
         name=name,

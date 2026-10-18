@@ -29,7 +29,7 @@ from src.fabs.checker import validate_board_against_fab
 from src.fabs.db import load_fab
 from src.kicad.reader import read_file
 from src.models.ir import Circuit
-from src.propose.component_profiles import resolve_component_profile
+from src.propose.component_profiles import CURATED_PROFILES, resolve_component_profile
 from src.reviewer.report import generate_review_report
 from src.verification.geometry import validate_outline
 from src.verification.reconcile import reconcile
@@ -332,7 +332,8 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
             for name, num in profile.pin_map.items():
                 if num not in pin_dict:
                     net = (
-                        "VOUT" if ("IOVDD" in name or "USB_VDD" in name or "DVDD" in name or "VREG" in name or name in ("ADC_AVDD", "RUN", "NRST", "VDD")) else
+                        "DVDD_1V1" if ("DVDD" in name or name == "VREG_VOUT") else
+                        "VOUT" if ("IOVDD" in name or "USB_VDD" in name or name in ("ADC_AVDD", "VREG_VIN", "RUN", "NRST", "VDD")) else
                         "GND" if ("GND" in name or name == "TESTEN") else
                         "I2C_SDA" if name in ("GPIO4", "SDA") else
                         "I2C_SCL" if name in ("GPIO5", "SCL") else
@@ -343,6 +344,67 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pin_dict[num] = PinConnection(pin_number=num, pin_name=name, net_name=net)
             mcu_pins = sorted(pin_dict.values(), key=lambda p: int(p.pin_number) if p.pin_number.isdigit() else 99)
             bypass_caps = [
+                # C_DVDD: 1 uF 0603 between DVDD_1V1 and GND within 3.5 mm of VREG_VOUT pad (pad 42 at 18.5, 25.4)
+                ComponentInstance(
+                    ref="C_DVDD",
+                    value="1uF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="DVDD_1V1"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="RP2040 VREG_VOUT 1.1V Core Decoupling (1uF within 3.5mm)",
+                    placement_x=20.4,
+                    placement_y=25.4,
+                    schematic_x=40.0,
+                    schematic_y=140.0,
+                    ref_offset_y=-1.6,
+                ),
+                # 100 nF per DVDD pin: DVDD_1 (pad 23 at 15.6, 31.5)
+                ComponentInstance(
+                    ref="C_DVDD1",
+                    value="100nF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="DVDD_1V1"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="RP2040 DVDD_1 Decoupling",
+                    placement_x=15.6,
+                    placement_y=33.5,
+                    schematic_x=40.0,
+                    schematic_y=145.0,
+                    ref_offset_y=-1.6,
+                ),
+                # 100 nF per DVDD pin: DVDD_2 (pad 50 at 14.8, 24.5)
+                ComponentInstance(
+                    ref="C_DVDD2",
+                    value="100nF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="DVDD_1V1"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="RP2040 DVDD_2 Decoupling",
+                    placement_x=14.8,
+                    placement_y=22.5,
+                    schematic_x=40.0,
+                    schematic_y=150.0,
+                    ref_offset_y=-1.6,
+                ),
+                # 1 uF on VREG_VIN (pad 41 at 18.5, 25.8)
+                ComponentInstance(
+                    ref="C_VREG_VIN",
+                    value="1uF",
+                    footprint="Capacitor_SMD:C_0603_1608Metric",
+                    symbol_lib="Device:C",
+                    pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
+                    package="0603",
+                    description="RP2040 VREG_VIN Decoupling (1uF)",
+                    placement_x=20.4,
+                    placement_y=27.2,
+                    schematic_x=40.0,
+                    schematic_y=155.0,
+                    ref_offset_y=-1.6,
+                ),
+                # Local MCU IOVDD Decoupling
                 ComponentInstance(
                     ref="C_MCU",
                     value="100nF",
@@ -351,12 +413,12 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
                     pins=[PinConnection(pin_number="1", pin_name="~", net_name="VOUT"), PinConnection(pin_number="2", pin_name="~", net_name="GND")],
                     package="0603",
                     description="MCU Local Decoupling",
-                    placement_x=15.0,
-                    placement_y=21.0,
+                    placement_x=9.4,
+                    placement_y=25.4,
                     schematic_x=40.0,
-                    schematic_y=150.0,
+                    schematic_y=160.0,
                     ref_offset_y=-1.6,
-                )
+                ),
             ]
             ctrl_resistors = []
         else:
@@ -557,14 +619,87 @@ def synthesize_por_circuit(por: SystemPOR) -> SynthesizedCircuit:
 
     active_nets = {p.net_name for comp in circuit.components for p in comp.pins if p.net_name}
     circuit.nets = [n for n in circuit.nets if getattr(n, "name", "") in active_nets]
-    existing_nets = {getattr(n, "name", "") for n in circuit.nets}
+    existing_nets = {getattr(n, "name", ""): n for n in circuit.nets}
     for net in sorted(active_nets):
+        v_val: float | None = None
+        if net.upper() in ("VIN", "+5V", "5V", "+12V", "12V"):
+            kind = "power"
+            v_val = getattr(circuit, "vin", 5.0)
+        elif net.upper() in ("VOUT", "+3V3", "3V3"):
+            kind = "power"
+            v_val = getattr(circuit, "vout", 3.3)
+        elif net.upper() in ("DVDD_1V1", "1V1"):
+            kind = "power"
+            v_val = 1.1
+        elif net.upper() in ("GND", "0", "VSS"):
+            kind = "ground"
+            v_val = 0.0
+        else:
+            kind = "signal"
+
         if net not in existing_nets:
-            kind = "power" if net.upper() in ("VIN", "VOUT", "+5V", "+3V3", "VCC") else ("ground" if net.upper() in ("GND", "0", "VSS") else "signal")
-            circuit.nets.append(NetInfo(name=net, kind=kind))
-            existing_nets.add(net)
+            net_obj = NetInfo(name=net, kind=kind, voltage=v_val)
+            circuit.nets.append(net_obj)
+            existing_nets[net] = net_obj
+        else:
+            net_obj = existing_nets[net]
+            if getattr(net_obj, "voltage", None) is None:
+                net_obj.voltage = v_val
 
     return circuit
+
+
+def validate_rail_voltages(circuit: SynthesizedCircuit) -> list[str]:
+    """Validate that nominal voltages on connected nets do not exceed component pin voltage ratings."""
+    net_voltages: dict[str, float] = {}
+    for n in circuit.nets:
+        name = getattr(n, "name", "") if hasattr(n, "name") else str(n)
+        v = getattr(n, "voltage", None)
+        if v is not None:
+            net_voltages[name] = v
+
+    for net_name in ("GND", "0", "VSS"):
+        net_voltages.setdefault(net_name, 0.0)
+    net_voltages.setdefault("DVDD_1V1", 1.1)
+    net_voltages.setdefault("1V1", 1.1)
+    net_voltages.setdefault("3V3", getattr(circuit, "vout", 3.3))
+    net_voltages.setdefault("VOUT", getattr(circuit, "vout", 3.3))
+    net_voltages.setdefault("VIN", getattr(circuit, "vin", 5.0))
+
+    violations: list[str] = []
+    for comp in circuit.components:
+        mpn = comp.mpn or comp.value or ""
+        profile = None
+        for key in (mpn, comp.value, comp.ref):
+            if key in CURATED_PROFILES:
+                profile = CURATED_PROFILES[key]
+                break
+        if not profile and mpn:
+            try:
+                profile = resolve_component_profile(mpn)
+            except Exception:
+                profile = None
+
+        if not profile or not profile.pin_vmax:
+            continue
+
+        for pin in comp.pins:
+            if not pin.net_name or pin.net_name not in net_voltages:
+                continue
+            v_net = net_voltages[pin.net_name]
+            vmax = profile.pin_vmax.get(pin.pin_name)
+            if vmax is None:
+                for k, lim in profile.pin_vmax.items():
+                    if pin.pin_name.startswith(k):
+                        vmax = lim
+                        break
+            if vmax is not None and v_net > vmax + 1e-4:
+                violations.append(
+                    f"Rail voltage violation on {comp.ref}.{pin.pin_number} ({pin.pin_name}): "
+                    f"connected to '{pin.net_name}' at {v_net:.2f}V, exceeding max allowed {vmax:.2f}V"
+                )
+
+    return sorted(violations)
 
 
 def validate_net_degrees(circuit: SynthesizedCircuit) -> list[str]:

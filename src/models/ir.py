@@ -94,6 +94,8 @@ class NetInfo(BaseModel):
 
     name: str
     kind: str = "signal"
+    voltage: float | None = None
+
 
 
 class RawConstruct(BaseModel):

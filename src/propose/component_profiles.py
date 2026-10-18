@@ -24,6 +24,7 @@ class ComponentProfile:
     dropout_v: float
     vin_max_v: float = 28.0
     pin_map: dict[str, str] = field(default_factory=dict)
+    pin_vmax: dict[str, float] = field(default_factory=dict)
 
 
 CURATED_PROFILES: dict[str, ComponentProfile] = {
@@ -212,12 +213,18 @@ CURATED_PROFILES: dict[str, ComponentProfile] = {
             "GPIO24": "36", "GPIO25": "37", "USB_VDD_1": "38", "USB_DP": "39", "USB_DM": "40",
             "VREG_VIN": "41", "VREG_VOUT": "42", "USB_VDD_2": "43", "IOVDD_5": "44",
             "ADC_AVDD": "45", "ADC_GPIO26": "46", "ADC_GPIO27": "47", "ADC_GPIO28": "48",
-            "ADC_GPIO29": "49", "IOVDD_6": "50", "QSPI_SD3": "51", "QSPI_SCLK": "52",
+            "ADC_GPIO29": "49", "DVDD_2": "50", "QSPI_SD3": "51", "QSPI_SCLK": "52",
             "QSPI_SD0": "53", "QSPI_SD2": "54", "QSPI_SD1": "55", "QSPI_SS_N": "56",
             "GND_EP": "57",
             # Functional aliases
             "TX": "2", "RX": "3", "SDA": "6", "SCL": "7", "SWDIO": "25", "NRST": "26",
-            "VDD": "1", "GND": "57",
+            "VDD": "1", "GND": "57", "DVDD": "23",
+        },
+        pin_vmax={
+            "DVDD": 1.21,
+            "DVDD_1": 1.21,
+            "DVDD_2": 1.21,
+            "VREG_VOUT": 1.1,
         },
     ),
     "BME280": ComponentProfile(
