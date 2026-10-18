@@ -97,3 +97,73 @@ def test_verify_proposal_with_spice_debug():
         verify_proposal(p, spec, spice_debug=True)
         assert p.simulation_source in ["behavioral", "deferred"]
 
+
+def test_closed_loop_buck_feedback_mutation_detects_drift():
+    spec = DesignSpec(vin_min=12.0, vin_max=12.0, vout=3.3, iout=0.5)
+    # 1. Normal proposal regulates and passes
+    p_norm = DesignProposal(
+        topology="buck",
+        primary_ic_mpn="TPS54302",
+        primary_ic_package="SOT-23-6",
+        primary_ic_stock=1000,
+        primary_ic_price=0.3,
+        primary_ic_is_basic=True,
+    )
+    verify_proposal(p_norm, spec)
+    assert p_norm.simulation_source in ["behavioral", "deferred"]
+    if p_norm.simulation_source == "behavioral":
+        assert p_norm.simulation_verified is True
+        assert p_norm.spice_checks[0].status == "PASS"
+
+    # 2. Mutated R1 (wrong feedback ratio) detects regulation drift and fails
+    p_mut = DesignProposal(
+        topology="buck",
+        primary_ic_mpn="TPS54302",
+        primary_ic_package="SOT-23-6",
+        primary_ic_stock=1000,
+        primary_ic_price=0.3,
+        primary_ic_is_basic=True,
+    )
+    p_mut.r1 = 5000.0  # Much smaller than correct ~31.25k for 3.3V
+    p_mut.r2 = 10000.0
+    verify_proposal(p_mut, spec)
+    if p_mut.simulation_source == "behavioral":
+        assert p_mut.simulation_verified is False
+        assert p_mut.spice_checks[0].status == "FAIL"
+        assert "drift" in p_mut.spice_checks[0].message.lower()
+
+
+def test_closed_loop_boost_feedback_mutation_detects_drift():
+    spec = DesignSpec(vin_min=5.0, vin_max=5.0, vout=12.0, iout=0.5)
+    # 1. Normal proposal regulates and passes
+    p_norm = DesignProposal(
+        topology="boost",
+        primary_ic_mpn="MT3608",
+        primary_ic_package="SOT-23-6",
+        primary_ic_stock=1000,
+        primary_ic_price=0.1,
+        primary_ic_is_basic=True,
+    )
+    verify_proposal(p_norm, spec)
+    assert p_norm.simulation_source in ["behavioral", "deferred"]
+    if p_norm.simulation_source == "behavioral":
+        assert p_norm.simulation_verified is True
+        assert p_norm.spice_checks[0].status == "PASS"
+
+    # 2. Mutated R1 detects regulation drift and fails
+    p_mut = DesignProposal(
+        topology="boost",
+        primary_ic_mpn="MT3608",
+        primary_ic_package="SOT-23-6",
+        primary_ic_stock=1000,
+        primary_ic_price=0.1,
+        primary_ic_is_basic=True,
+    )
+    p_mut.r1 = 5000.0  # Much smaller than correct 190k for 12V
+    p_mut.r2 = 10000.0
+    verify_proposal(p_mut, spec)
+    if p_mut.simulation_source == "behavioral":
+        assert p_mut.simulation_verified is False
+        assert p_mut.spice_checks[0].status == "FAIL"
+        assert "drift" in p_mut.spice_checks[0].message.lower()
+

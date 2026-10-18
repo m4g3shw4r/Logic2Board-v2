@@ -83,7 +83,16 @@ def _simulate_ldo(proposal: DesignProposal, spec: DesignSpec, vref: float | None
         proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout regulation within {max_dev*100:.2f}% (limit: 2%) across 0 to {i_max:.2f}A load")]
 
 
-def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, r_switch: float = 0.05, spice_debug: bool = False):
+def _simulate_buck(
+    proposal: DesignProposal,
+    spec: DesignSpec,
+    fsw: float = 500e3,
+    r_switch: float = 0.05,
+    vref: float = 0.8,
+    r1: float | None = None,
+    r2: float | None = None,
+    spice_debug: bool = False,
+):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -92,16 +101,32 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
     vin = (spec.vin_min + spec.vin_max) / 2.0
     vout = spec.vout
     period = 1.0 / fsw
-    vd = 0.4
-    duty = min(0.95, max(0.05, (vout + vd) / (vin + vd)))
-    ton = duty * period
 
     circuit.V("in", "vin", circuit.gnd, vin@u_V)
-    circuit.PulseVoltageSource("gate", "gate", circuit.gnd,
-                               initial_value=0@u_V, pulsed_value=5@u_V,
-                               pulse_width=ton@u_s, period=period@u_s,
-                               rise_time=10@u_ns, fall_time=10@u_ns)
 
+    # 1. Closed-loop feedback divider network (R1 / R2)
+    vref_val = vref if (vref is not None and 0 < vref < vout) else min(0.8, vout * 0.5)
+    r2_val = r2 if r2 is not None else getattr(proposal, "r2", 10000.0)
+    r1_val = r1 if r1 is not None else getattr(proposal, "r1", max(1.0, r2_val * (vout - vref_val) / vref_val))
+
+    circuit.V("ref", "vref", circuit.gnd, vref_val@u_V)
+    circuit.R("1", "vout_node", "vfb", r1_val@u_Ohm)
+    circuit.R("2", "vfb", circuit.gnd, r2_val@u_Ohm)
+
+    # 2. Closed-loop error amplifier modulating duty cycle based on (Vref - Vfb)
+    nominal_duty = min(0.9, max(0.05, vout / vin))
+    circuit.B("ea", "verr", circuit.gnd, v=f"max(0.05, min(0.95, {nominal_duty} + 5.0 * (V(vref) - V(vfb))))")
+
+    # 3. Sawtooth ramp generator (0 to 1V at switching frequency)
+    circuit.PulseVoltageSource("ramp", "vramp", circuit.gnd,
+                               initial_value=0@u_V, pulsed_value=1.0@u_V,
+                               pulse_width=period*0.96@u_s, period=period@u_s,
+                               rise_time=period*0.95@u_s, fall_time=period*0.03@u_s)
+
+    # 4. Smooth PWM comparator driving gate (tanh for numerical stability and zero timestep error)
+    circuit.B("pwm", "gate", circuit.gnd, v="2.5 * (1.0 + tanh(50.0 * (V(verr) - V(vramp))))")
+
+    # 5. Power stage components
     circuit.model("MySwitch", "SW", Ron=r_switch, Roff=1e6, Vt=2.5)
     circuit.VoltageControlledSwitch("s1", "vin", "sw", "gate", circuit.gnd, model="MySwitch")
 
@@ -127,11 +152,12 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
     v_out = np.array(analysis["vout_node"])
     times = np.array(analysis.time)
 
-    mask_ss = times >= 9e-3
+    mask_ss = times >= 8.5e-3
     v_ss = v_out[mask_ss]
     v_ss_mean = float(np.mean(v_ss))
     v_ripple = float(np.max(v_ss) - np.min(v_ss))
     ripple_pct = (v_ripple / vout) * 100.0
+    drift_pct = (abs(v_ss_mean - vout) / vout) * 100.0
 
     mask_post = times >= 5e-3
     t_post = times[mask_post]
@@ -156,18 +182,27 @@ def _simulate_buck(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e
         print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
-    if ripple_pct > 5.0 or settling_ms > 2.0:
+    if ripple_pct > 5.0 or settling_ms > 2.0 or drift_pct > 5.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 2ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 2ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms, Vout={v_ss_mean:.2f}V")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms")]
 
 
-def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500e3, r_switch: float = 0.05, spice_debug: bool = False):
+def _simulate_boost(
+    proposal: DesignProposal,
+    spec: DesignSpec,
+    fsw: float = 500e3,
+    r_switch: float = 0.05,
+    vref: float = 0.6,
+    r1: float | None = None,
+    r2: float | None = None,
+    spice_debug: bool = False,
+):
     from PySpice.Spice.Netlist import Circuit
     from PySpice.Unit import u_V, u_s, u_ns, u_ms, u_H, u_F, u_Ohm
     import numpy as np
@@ -176,19 +211,38 @@ def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500
     vin = (spec.vin_min + spec.vin_max) / 2.0
     vout = spec.vout
     period = 1.0 / fsw
-    vd = 0.4
-    duty = min(0.9, max(0.1, 1.0 - vin / (vout + vd)))
-    ton = duty * period
 
     circuit.V("in", "vin", circuit.gnd, vin@u_V)
-    circuit.PulseVoltageSource("gate", "gate", circuit.gnd,
-                               initial_value=0@u_V, pulsed_value=5@u_V,
-                               pulse_width=ton@u_s, period=period@u_s,
-                               rise_time=10@u_ns, fall_time=10@u_ns)
 
+    # 1. Closed-loop feedback divider network (R1 / R2)
+    vref_val = vref if (vref is not None and 0 < vref < vout) else min(0.6, vout * 0.5)
+    r2_val = r2 if r2 is not None else getattr(proposal, "r2", 10000.0)
+    r1_val = r1 if r1 is not None else getattr(proposal, "r1", max(1.0, r2_val * (vout - vref_val) / vref_val))
+
+    circuit.V("ref", "vref", circuit.gnd, vref_val@u_V)
+    circuit.R("1", "vout_node", "vfb", r1_val@u_Ohm)
+    circuit.R("2", "vfb", circuit.gnd, r2_val@u_Ohm)
+
+    # Inductor from vin to sw with physical DCR
     l_val = 22e-6
-    circuit.L("1", "vin", "sw", l_val@u_H)
+    circuit.R("dcr", "vin", "l_in", 0.25@u_Ohm)
+    circuit.L("1", "l_in", "sw", l_val@u_H)
 
+    # 2. Closed-loop error amplifier modulating duty cycle based on (Vref - Vfb)
+    vd = 0.4
+    nominal_duty = min(0.9, max(0.1, (vout + vd - vin) / (vout + vd)))
+    circuit.B("ea", "verr", circuit.gnd, v=f"max(0.05, min(0.95, {nominal_duty} + 2.8 * ((V(vref) - V(vfb)) / {vref_val})))")
+
+    # 3. Sawtooth ramp generator (0 to 1V at switching frequency)
+    circuit.PulseVoltageSource("ramp", "vramp", circuit.gnd,
+                               initial_value=0@u_V, pulsed_value=1.0@u_V,
+                               pulse_width=period*0.96@u_s, period=period@u_s,
+                               rise_time=period*0.95@u_s, fall_time=period*0.03@u_s)
+
+    # 4. Smooth PWM comparator driving gate (tanh for numerical stability)
+    circuit.B("pwm", "gate", circuit.gnd, v="2.5 * (1.0 + tanh(50.0 * (V(verr) - V(vramp))))")
+
+    # 5. Power switch to GND
     circuit.model("MySwitch", "SW", Ron=r_switch, Roff=1e6, Vt=2.5)
     circuit.VoltageControlledSwitch("s1", "sw", circuit.gnd, "gate", circuit.gnd, model="MySwitch")
 
@@ -217,6 +271,7 @@ def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500
     v_ss_mean = float(np.mean(v_ss))
     v_ripple = float(np.max(v_ss) - np.min(v_ss))
     ripple_pct = (v_ripple / vout) * 100.0
+    drift_pct = (abs(v_ss_mean - vout) / vout) * 100.0
 
     mask_post = times >= 5e-3
     t_post = times[mask_post]
@@ -241,15 +296,15 @@ def _simulate_boost(proposal: DesignProposal, spec: DesignSpec, fsw: float = 500
         print(f"[SPICE DEBUG] Vout at t=4.9ms: {v_4_9:.4f}V, t=5.1ms: {v_5_1:.4f}V, t=9.5ms: {v_9_5:.4f}V")
         print(f"[SPICE DEBUG] Settling computation window: 5.0ms to 10.0ms, tolerance band: {band*1e3:.2f}mV, settling time: {settling_ms:.3f}ms")
 
-    if ripple_pct > 5.0 or settling_ms > 2.0:
+    if ripple_pct > 5.0 or settling_ms > 2.0 or drift_pct > 5.0:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = False
         proposal.audit_failed = True
-        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Ripple {ripple_pct:.2f}% (limit: 5%) or settling {settling_ms:.2f}ms (limit: 2ms)")]
+        proposal.spice_checks = [SpiceResult(status="FAIL", message=f"Vout drift {drift_pct:.2f}% (limit: 5%), ripple {ripple_pct:.2f}% (limit: 5%), or settling {settling_ms:.2f}ms (limit: 2ms)")]
     else:
         proposal.simulation_source = "behavioral"
         proposal.simulation_verified = True
-        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms, Vout={v_ss_mean:.2f}V")]
+        proposal.spice_checks = [SpiceResult(status="PASS", message=f"Vout={v_ss_mean:.2f}V (drift {drift_pct:.1f}% < 5%), ripple {ripple_pct:.2f}% < 5%, settling {settling_ms:.2f}ms < 2ms")]
 
 
 def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: bool = False):
@@ -283,9 +338,9 @@ def verify_proposal(proposal: DesignProposal, spec: DesignSpec, spice_debug: boo
         if proposal.topology == "ldo":
             _simulate_ldo(proposal, spec, vref=profile.vref_v, dropout_v=profile.dropout_v, spice_debug=spice_debug)
         elif proposal.topology == "buck":
-            _simulate_buck(proposal, spec, fsw=fsw, r_switch=r_switch, spice_debug=spice_debug)
+            _simulate_buck(proposal, spec, fsw=fsw, r_switch=r_switch, vref=profile.vref_v, spice_debug=spice_debug)
         elif proposal.topology == "boost":
-            _simulate_boost(proposal, spec, fsw=fsw, r_switch=r_switch, spice_debug=spice_debug)
+            _simulate_boost(proposal, spec, fsw=fsw, r_switch=r_switch, vref=profile.vref_v, spice_debug=spice_debug)
         else:
             proposal.simulation_source = "deferred"
             proposal.simulation_verified = False
@@ -334,6 +389,8 @@ def simulate_emitted_schematic(
         top = "ldo"
 
     v_out = 3.3
+    r1_parsed = None
+    r2_parsed = None
     r1_str = vals.get("R1")
     r2_str = vals.get("R2")
     if r1_str and r2_str:
@@ -346,11 +403,11 @@ def simulate_emitted_schematic(
                     return float(clean.replace("M", "")) * 1000000.0
                 return float(clean)
 
-            r1 = _parse_res(r1_str)
-            r2 = _parse_res(r2_str)
+            r1_parsed = _parse_res(r1_str)
+            r2_parsed = _parse_res(r2_str)
             profile = resolve_component_profile(u1_mpn, topology=top)
             vref = profile.vref_v if profile.vref_v > 0 else 0.8
-            v_out = round(vref * (1.0 + r1 / r2), 2)
+            v_out = round(vref * (1.0 + r1_parsed / r2_parsed), 2)
         except Exception:
             pass
 
@@ -373,6 +430,10 @@ def simulate_emitted_schematic(
         primary_ic_price=0.50,
         primary_ic_is_basic=True,
     )
+    if r1_parsed is not None:
+        proposal.r1 = r1_parsed
+    if r2_parsed is not None:
+        proposal.r2 = r2_parsed
 
     verify_proposal(proposal, spec, spice_debug=spice_debug)
     return proposal.spice_checks
