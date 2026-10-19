@@ -1,6 +1,5 @@
 import re
 import zipfile
-import pypdf
 from pathlib import Path
 from html.parser import HTMLParser
 
@@ -8,9 +7,7 @@ class UnsupportedFormatError(Exception):
     """Exception raised when a file format is not supported or binary."""
     pass
 
-SUPPORTED_EXTENSIONS = {
-    ".pdf", ".epub", ".md", ".markdown", ".txt", ".rst", ".org", ".html", ".htm"
-}
+from src.knowledge.formats import SUPPORTED_EXTENSIONS
 
 class TextStripper(HTMLParser):
     def __init__(self):
@@ -70,6 +67,7 @@ def extract_pages(path: Path) -> list[tuple[int, str]]:
     pages = []
     
     if ext == ".pdf":
+        import pypdf
         try:
             reader = pypdf.PdfReader(str(path))
             for page_idx, page in enumerate(reader.pages, start=1):
@@ -181,6 +179,7 @@ def extract_metadata(file_path: Path) -> dict:
     author = None
 
     if ext == ".pdf":
+        import pypdf
         try:
             reader = pypdf.PdfReader(str(file_path))
             meta = reader.metadata

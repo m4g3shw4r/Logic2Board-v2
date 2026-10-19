@@ -1,0 +1,455 @@
+{
+  "description": "Synthetic grammar examples only; not authoritative engineering guidance. Labels manually specified before evaluation; held-out cases identifiable, no textbook accuracy claim.",
+  "cases": [
+    {
+      "id": "assignment",
+      "split": "tuning",
+      "source": "V = I * R\n",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "I * R",
+            "variables": [
+              {
+                "symbol": "V",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "V = I * R\n",
+          "start": 0,
+          "end": 10,
+          "line": 1,
+          "matched": "V = I * R"
+        }
+      ]
+    },
+    {
+      "id": "parentheses",
+      "split": "tuning",
+      "source": "P = (V * V) / R\n",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "(V * V) / R",
+            "variables": [
+              {
+                "symbol": "P",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "P = (V * V) / R\n",
+          "start": 0,
+          "end": 16,
+          "line": 1,
+          "matched": "P = (V * V) / R"
+        }
+      ]
+    },
+    {
+      "id": "unicode",
+      "split": "tuning",
+      "source": "\u03b1\t=\t\u03b2 / 2\n",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "\u03b2 / 2",
+            "variables": [
+              {
+                "symbol": "\u03b1",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "\u03b1\t=\t\u03b2 / 2\n",
+          "start": 0,
+          "end": 10,
+          "line": 1,
+          "matched": "\u03b1\t=\t\u03b2 / 2"
+        }
+      ]
+    },
+    {
+      "id": "upper",
+      "split": "tuning",
+      "source": "Voltage must not exceed 5 V.\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Voltage",
+            "operator": "must not exceed",
+            "limit": "5",
+            "units": "V"
+          },
+          "quote": "Voltage must not exceed 5 V.\n",
+          "start": 0,
+          "end": 29,
+          "line": 1,
+          "matched": "Voltage must not exceed 5 V."
+        }
+      ]
+    },
+    {
+      "id": "lower",
+      "split": "tuning",
+      "source": "Spacing shall be at least 2 mm\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Spacing",
+            "operator": "shall be at least",
+            "limit": "2",
+            "units": "mm"
+          },
+          "quote": "Spacing shall be at least 2 mm\n",
+          "start": 0,
+          "end": 31,
+          "line": 1,
+          "matched": "Spacing shall be at least 2 mm"
+        }
+      ]
+    },
+    {
+      "id": "unitless",
+      "split": "tuning",
+      "source": "Count must not exceed 4\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Count",
+            "operator": "must not exceed",
+            "limit": "4",
+            "units": null
+          },
+          "quote": "Count must not exceed 4\n",
+          "start": 0,
+          "end": 24,
+          "line": 1,
+          "matched": "Count must not exceed 4"
+        }
+      ]
+    },
+    {
+      "id": "optional",
+      "split": "tuning",
+      "source": "Voltage may exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "optional"
+    },
+    {
+      "id": "negated",
+      "split": "tuning",
+      "source": "Voltage is not required to exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "negated obligation"
+    },
+    {
+      "id": "typical",
+      "split": "tuning",
+      "source": "Voltage typically must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "typical qualifier"
+    },
+    {
+      "id": "conditional",
+      "split": "tuning",
+      "source": "If hot, voltage must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "condition"
+    },
+    {
+      "id": "example",
+      "split": "tuning",
+      "source": "For example: V = I * R\n",
+      "expected": [],
+      "abstention_reason": "example"
+    },
+    {
+      "id": "fence",
+      "split": "tuning",
+      "source": "```text\nV = I * R\n```\n",
+      "expected": [],
+      "abstention_reason": "code"
+    },
+    {
+      "id": "inequality",
+      "split": "tuning",
+      "source": "V <= 5\n",
+      "expected": [],
+      "abstention_reason": "inequality"
+    },
+    {
+      "id": "table",
+      "split": "tuning",
+      "source": "| Voltage | must not exceed | 5 V |\n",
+      "expected": [],
+      "abstention_reason": "table"
+    },
+    {
+      "id": "crossref",
+      "split": "tuning",
+      "source": "Voltage must not exceed 5 V (see Table 2).\n",
+      "expected": [],
+      "abstention_reason": "cross reference"
+    },
+    {
+      "id": "ordinary",
+      "split": "tuning",
+      "source": "Inspect the connector before assembly.\n",
+      "expected": [],
+      "abstention_reason": "unsupported procedure"
+    },
+    {
+      "id": "negative",
+      "split": "held-out",
+      "source": "x = -2 * y",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "-2 * y",
+            "variables": [
+              {
+                "symbol": "x",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "x = -2 * y",
+          "start": 0,
+          "end": 10,
+          "line": 1,
+          "matched": "x = -2 * y"
+        }
+      ]
+    },
+    {
+      "id": "underscores",
+      "split": "held-out",
+      "source": "V_out = V_in / 2\n",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "V_in / 2",
+            "variables": [
+              {
+                "symbol": "V_out",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "V_out = V_in / 2\n",
+          "start": 0,
+          "end": 17,
+          "line": 1,
+          "matched": "V_out = V_in / 2"
+        }
+      ]
+    },
+    {
+      "id": "decimal",
+      "split": "held-out",
+      "source": "z = 0.25 * x + 1\n",
+      "expected": [
+        {
+          "kind": "formula",
+          "payload": {
+            "expression": "0.25 * x + 1",
+            "variables": [
+              {
+                "symbol": "z",
+                "meaning": null,
+                "units": null
+              }
+            ],
+            "output_quantity": null
+          },
+          "quote": "z = 0.25 * x + 1\n",
+          "start": 0,
+          "end": 17,
+          "line": 1,
+          "matched": "z = 0.25 * x + 1"
+        }
+      ]
+    },
+    {
+      "id": "tabs",
+      "split": "held-out",
+      "source": "Current\tSHALL BE AT LEAST\t0.5\tA.\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Current",
+            "operator": "SHALL BE AT LEAST",
+            "limit": "0.5",
+            "units": "A"
+          },
+          "quote": "Current\tSHALL BE AT LEAST\t0.5\tA.\n",
+          "start": 0,
+          "end": 33,
+          "line": 1,
+          "matched": "Current\tSHALL BE AT LEAST\t0.5\tA."
+        }
+      ]
+    },
+    {
+      "id": "unicode-unit",
+      "split": "held-out",
+      "source": "Resistance must not exceed 8 \u03a9\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Resistance",
+            "operator": "must not exceed",
+            "limit": "8",
+            "units": "\u03a9"
+          },
+          "quote": "Resistance must not exceed 8 \u03a9\n",
+          "start": 0,
+          "end": 31,
+          "line": 1,
+          "matched": "Resistance must not exceed 8 \u03a9"
+        }
+      ]
+    },
+    {
+      "id": "signed-limit",
+      "split": "held-out",
+      "source": "Temperature shall be at least -5 C.\n",
+      "expected": [
+        {
+          "kind": "constraint",
+          "payload": {
+            "quantity": "Temperature",
+            "operator": "shall be at least",
+            "limit": "-5",
+            "units": "C"
+          },
+          "quote": "Temperature shall be at least -5 C.\n",
+          "start": 0,
+          "end": 36,
+          "line": 1,
+          "matched": "Temperature shall be at least -5 C."
+        }
+      ]
+    },
+    {
+      "id": "quoted",
+      "split": "held-out",
+      "source": "\"Voltage must not exceed 5 V.\"\n",
+      "expected": [],
+      "abstention_reason": "quoted instruction"
+    },
+    {
+      "id": "prior-example",
+      "split": "held-out",
+      "source": "For example:\n\nV = I * R\n",
+      "expected": [],
+      "abstention_reason": "preceding example"
+    },
+    {
+      "id": "prior-condition",
+      "split": "held-out",
+      "source": "When hot:\n\nVoltage must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "preceding qualification"
+    },
+    {
+      "id": "absolute",
+      "split": "held-out",
+      "source": "# Absolute maximum ratings\n\nVoltage must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "absolute maximum context"
+    },
+    {
+      "id": "tilde-range",
+      "split": "held-out",
+      "source": "~~~\n\nV = I * R\n\n~~~\n",
+      "expected": [],
+      "abstention_reason": "fenced code"
+    },
+    {
+      "id": "power",
+      "split": "held-out",
+      "source": "P = I^2 * R\n",
+      "expected": [],
+      "abstention_reason": "unsupported power"
+    },
+    {
+      "id": "call",
+      "split": "held-out",
+      "source": "x = sin(y)\n",
+      "expected": [],
+      "abstention_reason": "unsupported function"
+    },
+    {
+      "id": "chained",
+      "split": "held-out",
+      "source": "a = b = c\n",
+      "expected": [],
+      "abstention_reason": "multiple equalities"
+    },
+    {
+      "id": "multiline",
+      "split": "held-out",
+      "source": "Voltage must not exceed 5 V\nwhen hot.\n",
+      "expected": [],
+      "abstention_reason": "qualification on following line"
+    },
+    {
+      "id": "optional-subject",
+      "split": "held-out",
+      "source": "Typical voltage must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "typical quantity"
+    },
+    {
+      "id": "table-tabs",
+      "split": "held-out",
+      "source": "Voltage\t5 V\tmust not exceed\n",
+      "expected": [],
+      "abstention_reason": "table-like text"
+    },
+    {
+      "id": "empty",
+      "split": "held-out",
+      "source": "\n",
+      "expected": [],
+      "abstention_reason": "no pattern"
+    },
+    {
+      "id": "latex",
+      "split": "held-out",
+      "source": "\\[ V = I R \\]\n",
+      "expected": [],
+      "abstention_reason": "unsupported mathematics"
+    },
+    {
+      "id": "list",
+      "split": "held-out",
+      "source": "- Voltage must not exceed 5 V.\n",
+      "expected": [],
+      "abstention_reason": "list context"
+    }
+  ]
+}

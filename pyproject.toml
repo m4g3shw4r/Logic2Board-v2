@@ -11,15 +11,17 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings",
     "httpx",
+    "PyYAML>=6",
     "sqlite-vec",
-    "torch",
-    "sentence-transformers",
     "pypdf",
     "pymupdf",
     "PySpice",
     "mcp",
-    "einops",
 ]
+
+[project.optional-dependencies]
+retrieval = ["torch", "sentence-transformers", "einops"]
+dev = ["pytest>=8.0", "pytest-asyncio", "pytest-mock", "pytest-xdist", "ruff"]
 
 [dependency-groups]
 dev = [
@@ -41,6 +43,7 @@ python_files = "test_*.py"
 addopts = "-v --tb=short -m 'not network'"
 markers = [
     "network: hits live external APIs; skipped by default",
+    "native_kicad: opt into isolated KiCad logs before deferred native imports",
     "slow: slow tests (real book ingestion, Freerouting, 500-case sweep)",
 ]
 

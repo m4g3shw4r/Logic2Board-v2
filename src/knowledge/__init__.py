@@ -1,94 +1,14 @@
-"""Logic2Board Knowledge Base Subsystem.
+"""Knowledge subsystem with lazy public exports; catalog needs only the standard library."""
+from importlib import import_module
 
-Provides:
-- Textbook ingestion and vector search (Phases 7-10).
-- Typed-fact primitives (Phase 12.3+): SI dimensions, restricted
-  expressions, three-valued predicates, frozen DesignContext fields.
-"""
-from src.knowledge.context import (
-    DESIGN_CONTEXT_FIELDS,
-    UnknownFieldError,
-    validate_field,
-)
-from src.knowledge.expr import (
-    ExprError,
-    ParsedExpr,
-    Value,
-    check_dimensions,
-    parse,
-)
-from src.knowledge.expr import evaluate as evaluate_expr
-from src.knowledge.extractors import (
-    SUPPORTED_EXTENSIONS,
-    extract_metadata,
-    extract_pages,
-)
-from src.knowledge.ingest import (
-    BookIngestionResult,
-    IngestionReport,
-    TextChunk,
-    UpdateReport,
-    chunk_book_pages,
-    ingest_books,
-    ingest_single_book,
-    init_db,
-    update_knowledge_base,
-)
-from src.knowledge.predicate import (
-    Applicability,
-    Condition,
-    Tri,
-)
-from src.knowledge.predicate import evaluate as evaluate_predicate
-from src.knowledge.search import (
-    BookInfo,
-    ChunkDetail,
-    EmbeddingModelMismatchError,
-    SearchHit,
-    get_chunk,
-    list_books,
-    search,
-)
-from src.knowledge.units import (
-    DIMENSIONLESS,
-    Dim,
-)
-__all__ = [
-    # Ingestion
-    "ingest_books",
-    "ingest_single_book",
-    "init_db",
-    "chunk_book_pages",
-    "update_knowledge_base",
-    "extract_pages",
-    "extract_metadata",
-    "SUPPORTED_EXTENSIONS",
-    "IngestionReport",
-    "BookIngestionResult",
-    "UpdateReport",
-    "TextChunk",
-    # Search
-    "search",
-    "get_chunk",
-    "list_books",
-    "SearchHit",
-    "ChunkDetail",
-    "BookInfo",
-    "EmbeddingModelMismatchError",
-    # Typed-fact primitives
-    "Dim",
-    "DIMENSIONLESS",
-    "DESIGN_CONTEXT_FIELDS",
-    "validate_field",
-    "UnknownFieldError",
-    "parse",
-    "evaluate_expr",
-    "evaluate_predicate",
-    "check_dimensions",
-    "ParsedExpr",
-    "Value",
-    "ExprError",
-    "Tri",
-    "Condition",
-    "Applicability",
-]
+_EXPORTS = {'DESIGN_CONTEXT_FIELDS': ('src.knowledge.context', 'DESIGN_CONTEXT_FIELDS'), 'UnknownFieldError': ('src.knowledge.context', 'UnknownFieldError'), 'validate_field': ('src.knowledge.context', 'validate_field'), 'ExprError': ('src.knowledge.expr', 'ExprError'), 'ParsedExpr': ('src.knowledge.expr', 'ParsedExpr'), 'Value': ('src.knowledge.expr', 'Value'), 'check_dimensions': ('src.knowledge.expr', 'check_dimensions'), 'parse': ('src.knowledge.expr', 'parse'), 'evaluate_expr': ('src.knowledge.expr', 'evaluate'), 'SUPPORTED_EXTENSIONS': ('src.knowledge.formats', 'SUPPORTED_EXTENSIONS'), 'extract_metadata': ('src.knowledge.extractors', 'extract_metadata'), 'extract_pages': ('src.knowledge.extractors', 'extract_pages'), 'BookIngestionResult': ('src.knowledge.ingest', 'BookIngestionResult'), 'IngestionReport': ('src.knowledge.ingest', 'IngestionReport'), 'TextChunk': ('src.knowledge.ingest', 'TextChunk'), 'UpdateReport': ('src.knowledge.ingest', 'UpdateReport'), 'chunk_book_pages': ('src.knowledge.ingest', 'chunk_book_pages'), 'ingest_books': ('src.knowledge.ingest', 'ingest_books'), 'ingest_single_book': ('src.knowledge.ingest', 'ingest_single_book'), 'init_db': ('src.knowledge.ingest', 'init_db'), 'update_knowledge_base': ('src.knowledge.ingest', 'update_knowledge_base'), 'Applicability': ('src.knowledge.predicate', 'Applicability'), 'Condition': ('src.knowledge.predicate', 'Condition'), 'Tri': ('src.knowledge.predicate', 'Tri'), 'evaluate_predicate': ('src.knowledge.predicate', 'evaluate'), 'BookInfo': ('src.knowledge.search', 'BookInfo'), 'ChunkDetail': ('src.knowledge.search', 'ChunkDetail'), 'EmbeddingModelMismatchError': ('src.knowledge.search', 'EmbeddingModelMismatchError'), 'SearchHit': ('src.knowledge.search', 'SearchHit'), 'get_chunk': ('src.knowledge.search', 'get_chunk'), 'list_books': ('src.knowledge.search', 'list_books'), 'search': ('src.knowledge.search', 'search'), 'DIMENSIONLESS': ('src.knowledge.units', 'DIMENSIONLESS'), 'Dim': ('src.knowledge.units', 'Dim')}
+_EXPORTS['Navigation'] = ('src.knowledge.navigation', 'Navigation')
+__all__ = list(_EXPORTS)
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    module, attribute = _EXPORTS[name]
+    value = getattr(import_module(module), attribute)
+    globals()[name] = value
+    return value

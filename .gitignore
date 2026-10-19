@@ -32,3 +32,18 @@ books/*
 *.kicad_prl.lock
 *.kicad_pcb-bak
 fp-info-cache
+
+# Local K5 copyrighted evidence; never portable fixtures
+local/k5/
+
+# Disposable K6 local comparison and synthetic test artifacts
+local/k6/
+
+# Local environments, transaction payloads, and verification/recovery artifacts
+.venv-kicad/
+.l2b/
+local/dev-verify/
+.ruff_cache/
+
+# Generated native DRC reports
+*-drc.rpt

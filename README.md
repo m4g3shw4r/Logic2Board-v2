@@ -91,6 +91,8 @@ Manufacturing Gerbers + 3D Models + Costed BOM
 
 ### Environment Setup
 
+For reproducible Windows development through K6, see [Windows setup and verification](docs/windows-development.md).
+
 ```bash
 # Clone repository
 git clone https://github.com/m4g3shw4r/Logic2Board-v2.git
