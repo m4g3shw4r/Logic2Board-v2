@@ -2,14 +2,31 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests._file_lock import file_lock
+from tests._network_policy import enforce_offline
+
+
+def pytest_addoption(parser):
+    """Require an explicit opt-in in addition to selecting genuinely live tests."""
+    parser.addoption("--allow-network", action="store_true", default=False,
+                     help="Allow external services only for tests marked network")
+
+
+@pytest.fixture(autouse=True)
+def offline_network(request, monkeypatch):
+    """Keep default tests offline, including inherited child HTTP proxy settings."""
+    if request.node.get_closest_marker("network") is not None:
+        if not request.config.getoption("--allow-network"):
+            pytest.fail("Live tests require both -m network and --allow-network", pytrace=False)
+    else:
+        enforce_offline(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

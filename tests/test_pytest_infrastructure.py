@@ -5,12 +5,12 @@ import errno
 import importlib
 import multiprocessing
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -327,3 +327,50 @@ def test_engineering_fixture_dispatch_and_gate_assertion(tmp_path, monkeypatch):
     assert len(gate_calls) == 1
     assert gate_calls[0]["route_if_unrouted"] is True
     assert gate_calls[0]["circuit"] is circuits["buck"]
+
+
+@pytest.mark.parametrize("operation", ["dns", "connect", "connect_ex"])
+def test_default_network_boundary_blocks_external_access(operation):
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+        with pytest.raises(RuntimeError, match="External network disabled"):
+            if operation == "dns":
+                socket.getaddrinfo("example.invalid", 443)
+            elif operation == "connect":
+                connection.connect(("192.0.2.1", 443))
+            else:
+                connection.connect_ex(("192.0.2.1", 443))
+
+
+def test_offline_http_policy_reaches_child_processes():
+    result = _python("""
+import os
+import httpx
+from unittest.mock import patch
+
+def refused_proxy(address, *args, **kwargs):
+    assert address == ('127.0.0.1', 9), address
+    raise ConnectionRefusedError('test local proxy')
+
+assert os.environ['HTTPS_PROXY'] == 'http://127.0.0.1:9'
+try:
+    with patch('socket.create_connection', side_effect=refused_proxy):
+        httpx.get('https://example.invalid', timeout=2)
+except httpx.ConnectError:
+    print('child HTTP confined to local proxy')
+else:
+    raise AssertionError('offline child unexpectedly connected')
+""")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "child HTTP confined" in result.stdout
+
+
+def test_selecting_live_test_still_requires_explicit_permission():
+    with tempfile.TemporaryDirectory(prefix="_infra_probe_", dir=ROOT / "tests") as folder:
+        path = Path(folder) / "test_live_permission.py"
+        path.write_text("import pytest\n@pytest.mark.network\ndef test_live():\n    pytest.fail('body must not run')\n", encoding="utf-8")
+        result = _python("import pytest,sys; raise SystemExit(pytest.main([sys.argv[1], '-q', '-m', 'network']))", path)
+    assert result.returncode == 1
+    assert "Live tests require both -m network and --allow-network" in result.stdout
+    assert "FAILED" not in result.stdout

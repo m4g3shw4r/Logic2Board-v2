@@ -39,6 +39,7 @@ def test_fixture_integrity_preserved():
     assert hashes_before == hashes_after
 
 
+@pytest.mark.network
 def test_convert_c25804_0603_resistor(tmp_path: Path):
     """Test live conversion of C25804 (10k 0603 resistor).
 
@@ -88,6 +89,7 @@ def test_convert_c25804_0603_resistor(tmp_path: Path):
     assert fp_circuit.sources[0].format == "footprint"
 
 
+@pytest.mark.network
 def test_convert_c15850_and_lm358(tmp_path: Path):
     """Test live conversion of C15850 (and C7950 LM358 SOIC-8 op-amp).
 
@@ -132,6 +134,7 @@ def test_convert_c15850_and_lm358(tmp_path: Path):
     read_native(lm358_sym_text)
 
 
+@pytest.mark.network
 def test_convert_c2040_and_ne555(tmp_path: Path):
     """Test live conversion of C2040 (RP2040) and C7593 (NE555).
 
@@ -267,6 +270,7 @@ def test_malformed_input_rejection(tmp_path: Path):
         convert_footprint(no_head_fp, tmp_path / "err4.kicad_mod")
 
 
+@pytest.mark.network
 def test_fetch_and_convert_part_high_level(tmp_path: Path):
     """Test fetch_and_convert_part high-level convenience function."""
     res = fetch_and_convert_part("C25804", tmp_path)

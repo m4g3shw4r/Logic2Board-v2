@@ -38,6 +38,7 @@ def live_lcsc_client(tmp_path: Path) -> LcscClient:
     return LcscClient(cache=cache)
 
 
+@pytest.mark.network
 def test_lcsc_search_live(live_lcsc_client: LcscClient):
     """Live test: search for '10k 0805 resistor' and verify candidate fields."""
     query = PartSearchQuery(keywords="10k 0805 resistor", min_stock=1, max_results=5)
@@ -57,6 +58,7 @@ def test_lcsc_search_live(live_lcsc_client: LcscClient):
         assert candidate.manufacturer != ""
 
 
+@pytest.mark.network
 def test_lcsc_get_part_detail_live(live_lcsc_client: LcscClient):
     """Live test: fetch detail for known LCSC part C25804 (10k resistor)."""
     detail = live_lcsc_client.get_part("C25804")

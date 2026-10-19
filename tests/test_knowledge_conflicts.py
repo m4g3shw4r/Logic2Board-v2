@@ -1,9 +1,13 @@
-import pytest
 import sqlite3
 from pathlib import Path
+
+import pytest
+
 from src.knowledge.ingest import update_knowledge_base
 from src.knowledge.search import search
 
+
+@pytest.mark.retrieval
 def test_conflicts_detection(tmp_path):
     books_dir = tmp_path / "books"
     books_dir.mkdir()
@@ -24,6 +28,7 @@ def test_conflicts_detection(tmp_path):
     texts = [h.text for h in hits]
     assert texts.count("Unique specific text that should be a duplicate") == 1
 
+@pytest.mark.retrieval
 def test_related_limit_and_sorting(tmp_path):
     books_dir = tmp_path / "books"
     books_dir.mkdir(exist_ok=True)

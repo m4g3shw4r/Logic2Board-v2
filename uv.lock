@@ -851,6 +851,7 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx" },
     { name = "mcp" },
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pymupdf" },
@@ -862,6 +863,7 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-mock" },
@@ -877,6 +879,7 @@ retrieval = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-mock" },
@@ -888,7 +891,9 @@ dev = [
 requires-dist = [
     { name = "einops", marker = "extra == 'retrieval'" },
     { name = "httpx" },
+    { name = "jsonschema", marker = "extra == 'dev'" },
     { name = "mcp" },
+    { name = "numpy" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings" },
     { name = "pymupdf" },
@@ -908,6 +913,7 @@ provides-extras = ["retrieval", "dev"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio" },
     { name = "pytest-mock" },

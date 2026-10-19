@@ -16,12 +16,13 @@ dependencies = [
     "pypdf",
     "pymupdf",
     "PySpice",
+    "numpy",
     "mcp",
 ]
 
 [project.optional-dependencies]
 retrieval = ["torch", "sentence-transformers", "einops"]
-dev = ["pytest>=8.0", "pytest-asyncio", "pytest-mock", "pytest-xdist", "ruff"]
+dev = ["pytest>=8.0", "pytest-asyncio", "pytest-mock", "pytest-xdist", "ruff", "jsonschema"]
 
 [dependency-groups]
 dev = [
@@ -30,6 +31,7 @@ dev = [
     "pytest-mock",
     "pytest-xdist",
     "ruff",
+    "jsonschema",
 ]
 
 [project.scripts]
@@ -40,10 +42,12 @@ l2b-convert = "src.tools.format_convert.cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = "test_*.py"
-addopts = "-v --tb=short -m 'not network'"
+addopts = "-v --tb=short -m 'not network and not retrieval'"
 markers = [
     "network: hits live external APIs; skipped by default",
     "native_kicad: opt into isolated KiCad logs before deferred native imports",
+    "retrieval: requires the optional retrieval extra and pre-provisioned model/data; excluded by default",
+    "simulation: native ngspice integration; missing prerequisites are not a PASS",
     "slow: slow tests (real book ingestion, Freerouting, 500-case sweep)",
 ]
 

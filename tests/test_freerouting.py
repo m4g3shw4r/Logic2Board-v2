@@ -166,6 +166,7 @@ def _real_freerouting_available() -> bool:
         return False
 
 
+@pytest.mark.native_kicad
 @pytest.mark.skipif(not _real_freerouting_available(), reason="Real Freerouting JAR or Java not found")
 def test_real_freerouting_execution_with_jar(tmp_path: Path):
     """Integration test running real Freerouting JAR on a small synthetic DSN."""

@@ -1,8 +1,12 @@
 from unittest.mock import patch
+
+import pytest
+
 from src.propose.models import DesignProposal, DesignSpec
 from src.propose.simulate import verify_proposal
 
 
+@pytest.mark.simulation
 def test_simulate_ldo_tolerance():
     spec = DesignSpec(vin_min=5.0, vin_max=5.0, vout=3.3, iout=0.05)
     p = DesignProposal(
@@ -24,6 +28,7 @@ def test_simulate_ldo_tolerance():
         assert p.spice_checks[0].status == "DEFERRED"
 
 
+@pytest.mark.simulation
 def test_simulate_buck_ripple():
     spec = DesignSpec(vin_min=5.0, vin_max=5.0, vout=3.3, iout=0.5)
     p = DesignProposal(
@@ -55,7 +60,8 @@ def test_diverging_simulation_sets_unverified():
         primary_ic_price=0.3,
         primary_ic_is_basic=True,
     )
-    with patch("src.propose.simulate._simulate_buck", side_effect=RuntimeError("Convergence failure")):
+    with patch("src.propose.simulate.check_ngspice_available", return_value=(True, "")), \
+         patch("src.propose.simulate._simulate_buck", side_effect=RuntimeError("Convergence failure")):
         verify_proposal(p, spec)
         assert p.simulation_verified is False
         assert p.simulation_source == "deferred"
@@ -64,6 +70,7 @@ def test_diverging_simulation_sets_unverified():
         assert "Convergence failure" in p.spice_checks[0].message
 
 
+@pytest.mark.simulation
 def test_simulate_boost_ripple():
     spec = DesignSpec(vin_min=3.0, vin_max=4.2, vout=5.0, iout=0.5)
     p = DesignProposal(
@@ -82,6 +89,7 @@ def test_simulate_boost_ripple():
         assert p.spice_checks[0].status == "PASS"
 
 
+@pytest.mark.simulation
 def test_verify_proposal_with_spice_debug():
     # Verify spice_debug=True works across all supported topologies without signature errors
     for topo, mpn in [("ldo", "AMS1117-3.3"), ("buck", "TPS54302"), ("boost", "MT3608")]:
@@ -98,6 +106,7 @@ def test_verify_proposal_with_spice_debug():
         assert p.simulation_source in ["behavioral", "deferred"]
 
 
+@pytest.mark.simulation
 def test_closed_loop_buck_feedback_mutation_detects_drift():
     spec = DesignSpec(vin_min=12.0, vin_max=12.0, vout=3.3, iout=0.5)
     # 1. Normal proposal regulates and passes
@@ -133,6 +142,7 @@ def test_closed_loop_buck_feedback_mutation_detects_drift():
         assert "drift" in p_mut.spice_checks[0].message.lower()
 
 
+@pytest.mark.simulation
 def test_closed_loop_boost_feedback_mutation_detects_drift():
     spec = DesignSpec(vin_min=5.0, vin_max=5.0, vout=12.0, iout=0.5)
     # 1. Normal proposal regulates and passes

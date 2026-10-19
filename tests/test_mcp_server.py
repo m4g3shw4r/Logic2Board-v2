@@ -104,6 +104,7 @@ async def test_design_info_execution() -> None:
     assert "chunks_count" in kb
 
 
+@pytest.mark.retrieval
 @pytest.mark.asyncio
 async def test_list_books_execution() -> None:
     """Verify list_books returns ingested literature list."""
@@ -115,6 +116,7 @@ async def test_list_books_execution() -> None:
         assert "path" in first
 
 
+@pytest.mark.retrieval
 @pytest.mark.asyncio
 async def test_search_knowledge_base_execution() -> None:
     """Verify search_knowledge_base returns semantic citations."""
@@ -147,6 +149,7 @@ async def test_read_kicad_file_sch() -> None:
     assert "schematic" in res
 
 
+@pytest.mark.native_kicad
 @pytest.mark.asyncio
 async def test_run_drc_execution() -> None:
     """Verify run_drc executes KiCad DRC and returns violation report."""
@@ -158,6 +161,7 @@ async def test_run_drc_execution() -> None:
     assert isinstance(res["violations"], list)
 
 
+@pytest.mark.native_kicad
 @pytest.mark.asyncio
 async def test_run_erc_execution() -> None:
     """Verify run_erc executes KiCad ERC and returns schematic rules report."""
@@ -169,6 +173,7 @@ async def test_run_erc_execution() -> None:
     assert isinstance(res["violations"], list)
 
 
+@pytest.mark.native_kicad
 @pytest.mark.asyncio
 async def test_export_netlist_execution() -> None:
     """Verify export_netlist extracts S-expression netlist text."""
@@ -218,6 +223,7 @@ async def test_analyze_differential_pairs_execution() -> None:
     assert res[0].get("status") in ("matched", "warning", "fail")
 
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_search_components_execution() -> None:
     """Verify search_components queries configured distributors."""
@@ -230,6 +236,7 @@ async def test_search_components_execution() -> None:
         assert isinstance(res["lcsc"].get("results"), list)
 
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_find_part_by_mpn_execution() -> None:
     """Verify find_part_by_mpn finds and sorts candidate components."""
@@ -240,6 +247,7 @@ async def test_find_part_by_mpn_execution() -> None:
         assert "stock" in res[0]
 
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_fetch_and_convert_part_execution(tmp_path: Path) -> None:
     """Verify fetch_and_convert_part converts EasyEDA part to KiCad files."""
@@ -254,6 +262,7 @@ async def test_fetch_and_convert_part_execution(tmp_path: Path) -> None:
     assert Path(res["footprint_path"]).exists()
 
 
+@pytest.mark.native_kicad
 @pytest.mark.slow
 @pytest.mark.asyncio
 async def test_run_freerouting_execution(tmp_path: Path) -> None:

@@ -151,6 +151,7 @@ def test_digikey_mock_response_parsing(tmp_path: Path, sample_v4_search_response
     assert c.stock == 40000
 
 
+@pytest.mark.network
 @pytest.mark.skipif(not os.environ.get("DIGIKEY_CLIENT_ID"), reason="DIGIKEY_CLIENT_ID not configured")
 def test_digikey_search_live():
     """Live test for Digi-Key when credentials exist."""

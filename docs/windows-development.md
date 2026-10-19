@@ -1,76 +1,147 @@
-# Reproducible Windows development through K6
+# Windows core development through K6
 
-Python >=3.12, 64 bit is required for the project. Use an explicit existing C: interpreter.
-The verified core environment uses CPython 3.12.14. Run from the checkout in PowerShell:
+This route was exercised from ordinary Windows PowerShell on 19 October 2026.
+It reuses this checkout's isolated CPython 3.12.14 `.venv`, with uv 0.13.1.
+It does not require the Codex application to run or a Codex-specific path in the
+commands. The existing venv still depends on its existing base interpreter files;
+creating a new environment from an independently installed CPython 3.12 remains
+unverified. Do not substitute KiCad's Python 3.11 interpreter.
 
-```powershell
-# Substitute your own installed C: Python and KiCad directory when necessary.
-. .\scripts\setup-windows.ps1 -Python 'C:\Users\mm2ma\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' -KiCadRoot 'C:\Users\mm2ma\AppData\Local\Programs\KiCad\10.0'
-. .\.venv\Scripts\Activate.ps1
-python -m pip check
-l2b kb docs --help
-```
+## 1. Configure the current session
 
-The script filters process PATH to C:, keeps dependency caches and logs in ignored
-`local/dev-verify`, clears PYTHONPATH, enables process-local UTF-8 output, and disables model downloads. It makes no global
-configuration change. Its temporary directory is a sibling of the checkout inside
-the C: L2B workspace, so cwd-independence tests really execute outside the checkout.
-Environment variables set by dot-sourcing apply to this shell and its children only.
-Do not use a Python installed on another drive for this scoped route.
-
-`uv.lock` is the authoritative resolved dependency graph, including optional features.
-Bootstrap uv 0.13.1 and use `uv sync --locked --extra dev --inexact` as above.
-`--inexact` retains the pip/uv bootstrap tools; project dependencies remain locked.
-The dev extra also supports `python -m pip install -e ".[dev]"`, but that command alone
-is not a locked install. PyYAML is now declared directly. Torch, sentence-transformers
-and einops are in the explicit `retrieval` extra; CPU torch remains mapped to the
-existing CPU index in the lock. They are not installed for K1-K6 source navigation.
-No model weights are provisioned. Legacy embedding/search integration tests need
-that extra and a separately provisioned compatible local model cache; the core
-Windows verification does not claim that subsystem passes.
+Run these commands directly at the PowerShell prompt. They do not execute `.ps1`
+files or change execution policy. Paths and environment changes are process-local.
+Only C: is used; optional native provisioning and global changes are outside scope.
 
 ```powershell
-python -m pytest tests/test_source_windows.py tests/test_k5_pilot.py tests/test_candidate_proposals.py tests/test_knowledge_candidates.py tests/test_document_catalog.py tests/test_document_navigation.py tests/test_knowledge_extractors.py tests/test_pytest_infrastructure.py tests/test_knowledge_expr.py -q --basetemp=local/dev-verify/focused-tmp
-# Full default suite: retain existing pyproject/conftest, including not-network filter.
-# Keep distributor test flags/credentials unset and model downloads disabled.
-python -m pytest --basetemp=local/dev-verify/full-tmp
-python -m src.knowledge.proposal_evaluation --corpus tests/k4_evaluation.json
-python scripts/verify-installed-cli.py --temp-root $env:TEMP
-python docs/K6-replay.py --manifest "$PWD/local/k5/annotations.frozen.json" --library "$PWD/local/k5/library" --baseline "$PWD/local/k5/results.json"
+$root = 'C:\Users\mm2ma\Projects\L2B\Logic2Board-v2'
+Set-Location -LiteralPath $root
+$venv = Join-Path $root '.venv'
+$py = Join-Path $venv 'Scripts\python.exe'
+$uv = Join-Path $venv 'Scripts\uv.exe'
+$env:PATH = (($env:PATH -split ';' | Where-Object { $_ -match '^C:\\' }) -join ';')
+$env:VIRTUAL_ENV = $venv
+$env:PATH = "$venv\Scripts;$env:PATH"
+$env:PYTHONPATH = $null
+$env:PYTHONNOUSERSITE = '1'
+$env:PYTHONUTF8 = '1'
+$env:UV_PYTHON_DOWNLOADS = 'never'
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+$env:UV_CACHE_DIR = "$root\local\dev-verify\uv-cache"
+$env:PIP_CACHE_DIR = "$root\local\dev-verify\pip-cache"
+$env:TEMP = 'C:\Users\mm2ma\Projects\L2B\l2b-k6-temp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force -Path $env:UV_CACHE_DIR,$env:PIP_CACHE_DIR,$env:TEMP | Out-Null
 ```
 
-The installed-CLI probe generates its own text and PDF, stores candidates only in a
-disposable library, and removes it afterward. It uses the installed `l2b` executable
-with PYTHONPATH removed. The focused K6 tests additionally block PDF/ML/vector/
-engineering imports and socket/DNS access during stored-extraction navigation.
-Retained K5 replay never registers or extracts. Never replace its frozen labels or
-write synthetic candidates into its retained library. K4 producer version 1,
-page-range interface, grammar and synthetic evaluation remain unchanged by K6.
+The temporary directory is outside the checkout but inside the authorized C:
+workspace, because some tests assert working-directory independence. Do not reuse
+test `--basetemp` directories for personal data; pytest owns and recreates them.
 
-## Native KiCad arrangement
+## 2. Synchronize pinned dependencies
 
-This installation has `kicad-cli` 10.0.5 and KiCad Python 3.11.5 AMD64. Its `pcbnew`
-binding reports 10.0.5-rc1. The CPython 3.11 native extension cannot be imported into
-the CPython 3.12 project venv. Do not install PyPI pcbnew or add KiCad site-packages
-to the core venv. Run native operations with KiCad's supported interpreter instead:
+Synchronization is separate from session activation. Repeat it when dependency
+metadata changes; activation alone needs no package installation.
 
 ```powershell
-$KiCad = 'C:\Users\mm2ma\AppData\Local\Programs\KiCad\10.0'
-& "$KiCad/bin/kicad-cli.exe" --version
-& "$KiCad/bin/python.exe" scripts/native-kicad-smoke.py --source "$PWD/tests/fixtures/kicad/synthetic/pair.kicad_pcb" --work-dir "$PWD/local/dev-verify/native"
-python -m pytest tests/test_kicad_cli.py -q --basetemp=local/dev-verify/native-cli-tmp
+& $py --version
+& $uv --version
+& $uv sync --locked --extra dev --inexact --python $py
+if ($LASTEXITCODE) { throw 'Dependency synchronization failed.' }
+& $uv lock --check --offline --python $py
+if ($LASTEXITCODE) { throw 'Lock consistency check failed.' }
+& $py -m pip check
+if ($LASTEXITCODE) { throw 'Installed dependencies are inconsistent.' }
+& "$venv\Scripts\l2b.exe" kb docs --help
 ```
 
-The native smoke uses only the installed KiCad Python and its bundled pcbnew. It
-loads a staging copy, exports DSN, runs the real zone filler, saves/reloads, and
-checks the source fixture hash. It does not install the >=3.12 project in Python
-3.11. Core CLI subprocess calls use the configured executable and KiCad library
-variables. `L2B_KICAD_LOG_FILE` confines application logs; conftest further isolates
-native pytest logs per test. The existing routing module's separate Linux-oriented
-pcbnew proxy is not a supported Windows in-process binding adapter. Full autorouting
-also needs Java and Freerouting; SPICE needs a PySpice-compatible ngspice native library and resource configuration.
-KiCad ships a private ngspice.dll, but the tested PySpice 1.5 default lookup fails;
-that private DLL was not adopted as a supported project simulation runtime.
-Those tools are not installed by this Python setup. Missing tools, real-model tests,
-and older engineering regressions remain explicit failures/limitations in the new
-verification handoff; do not weaken gates or treat DEFERRED as PASS.
+`uv.lock` pins the dependency graph, including optional features. `--inexact`
+retains bootstrap pip/uv and any extra installed packages; it does not remove
+unexpected packages. The checked environment contains no Torch, transformers,
+sentence-transformers, or model weights. Do not request `--all-extras` or the
+`retrieval` extra for core development. NumPy and jsonschema are declared directly
+because the code/tests already import them; their existing locked versions remain
+unchanged. The existing CPU-only torch index is retained for optional provisioning.
+
+Where local-script policy permits execution, `scripts/setup-windows.ps1` performs
+synchronization, bootstrapping pinned uv only if it is missing or has the wrong
+version. A missing venv requires an explicit `-Python` C: CPython 3.12 x64 path.
+`scripts/activate-windows.ps1` configures the session without installing packages.
+Both share C: containment/reparse checks in `scripts/windows-paths.ps1`.
+Windows PowerShell 5.1 currently has effective `Restricted` policy. The user chose
+to retain it, so the wrappers remain blocked there. Do not change policy or invoke
+an execution-policy bypass. Use the directly entered session commands above.
+
+## 3. Configure existing native tools
+
+```powershell
+$kicad = 'C:\Users\mm2ma\AppData\Local\Programs\KiCad\10.0'
+$env:L2B_KICAD_CLI = "$kicad\bin\kicad-cli.exe"
+$env:L2B_KICAD_PYTHON = "$kicad\bin\python.exe"
+$env:KICAD10_SYMBOL_DIR = "$kicad\share\kicad\symbols"
+$env:KICAD10_FOOTPRINT_DIR = "$kicad\share\kicad\footprints"
+$env:L2B_KICAD_LOG_FILE = "$root\local\dev-verify\kicad-cli.log"
+$env:L2B_JAVA = 'C:\Program Files\Java\jdk-21\bin\java.exe'
+$env:FREEROUTING_JAR = $null
+$env:PATH = "$venv\Scripts;$kicad\bin;C:\Program Files\Java\jdk-21\bin;$env:PATH"
+& $env:L2B_KICAD_CLI --version
+& $env:L2B_KICAD_PYTHON -c 'import sys,pcbnew; print(sys.version); print(pcbnew.GetBuildVersion())'
+& $env:L2B_JAVA -version
+```
+
+Verified: KiCad CLI 10.0.5; native Python 3.11.5 AMD64; pcbnew 10.0.5-rc1;
+Java 21.0.8. The CPython 3.11 native extension is incompatible with core Python
+3.12. Never install PyPI pcbnew or inject KiCad site-packages into the core venv.
+The native interpreter is an explicit separate execution route, not an in-process
+routing adapter. No Freerouting JAR was found in the inspected C: locations.
+KiCad ships a private ngspice DLL; no compatible PySpice integration is established.
+Do not repurpose it or claim simulation/autorouting passes. Additional native
+provisioning requires a reviewed component/version/source/license/size/check plan
+and approval before download or installation.
+
+## 4. Verify supported capabilities
+
+```powershell
+& $py -m pytest tests/test_kicad_configuration.py tests/test_kicad_cli.py -q --basetemp=local/dev-verify/manual-native
+& $env:L2B_KICAD_PYTHON scripts/native-kicad-smoke.py --source "$root/tests/fixtures/kicad/synthetic/pair.kicad_pcb" --work-dir "$root/local/dev-verify/manual-native-bindings"
+& $py -m pytest tests/test_source_windows.py tests/test_k5_pilot.py tests/test_candidate_proposals.py tests/test_knowledge_candidates.py tests/test_document_catalog.py tests/test_document_navigation.py tests/test_knowledge_extractors.py tests/test_knowledge_expr.py -q --basetemp=local/dev-verify/manual-core
+& $py -m pytest tests/test_pytest_infrastructure.py tests/test_windows_environment.py -q --basetemp=local/dev-verify/manual-infrastructure
+```
+
+User-run application checks: 209 passed; native CLI/config: 6 passed; native
+load/export/fill/save/reload passed with the source hash unchanged. After fixing the
+child proxy port, agent-run infrastructure plus the isolated simulation-failure
+unit test: 20 passed, 1 skipped. The skipped ordinary-shell activation test reports
+the retained `Restricted` policy explicitly. Duplicate image-handler warnings from
+KiCad did not prevent the native probe from passing.
+
+## Selection, offline boundaries, and remaining defects
+
+Default pytest excludes `network` and `retrieval`. These are capability selections,
+not a claim that those integrations pass. Selecting live tests also requires
+`--allow-network`; no live tests were authorized or run in this refresh. Retrieval
+requires the optional extra plus separately provisioned model weights/data. Native
+KiCad and simulation markers identify integrations; they are not blanket-skipped
+by the default selection. Missing prerequisites or genuine native gate failures
+remain visible. Preserve assertions and immutable fixtures.
+
+For default tests, conftest blocks external socket/DNS access in the pytest process
+and directs child HTTP clients to an explicit loopback proxy. The guard test
+intercepts the socket boundary before any connection. Port 9 is explicit; port 0
+must not be used because HTTPX normalizes it to default HTTP port 80. Arbitrary
+non-HTTP child networking is not an OS sandbox, and proxy settings are not proof
+that every possible external program is confined. Repository live HTTP paths are
+marked for explicit selection. Do not add unmarked external-service calls.
+
+A later broad check is `& $py -m pytest --basetemp=local/dev-verify/full-tmp` with
+normal conftest/configuration. It was not rerun for this narrow publication fix.
+The last full baseline was 706 passed, 57 failed, 6 setup errors, 8 skipped,
+5 deselected, before the current selection changes. It is historical evidence,
+not the current full-suite verdict. See ENVIRONMENT-K6-VERIFICATION.md for categories.
+
+Windows transaction path policy, synthesis/routing/release behavior, electrical
+checks, and export defects were not repaired. K4 producer version 1 and frozen
+K5/K6 evidence remain unchanged. No retained-library replay, source registration,
+extraction, model loading, candidate writes, or knowledge promotion occurred in
+this refresh. Linux and clean wheel installation remain UNDETERMINED.

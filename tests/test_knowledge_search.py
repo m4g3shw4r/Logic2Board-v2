@@ -40,6 +40,7 @@ def synthetic_kb(tmp_path_factory) -> Path:
     return db_path
 
 
+@pytest.mark.retrieval
 def test_search_exact_synthetic_sentence(synthetic_kb: Path):
     """Verify searching for known sentence returns it as the top hit with page citation."""
     query = "The impedance of a lossless transmission line is sqrt(L/C)"
@@ -53,6 +54,7 @@ def test_search_exact_synthetic_sentence(synthetic_kb: Path):
     assert top_hit.book_title == "test_transmission_lines"
 
 
+@pytest.mark.retrieval
 def test_search_decoupling_capacitors(synthetic_kb: Path):
     """Verify searching for decoupling capacitors returns relevant hit."""
     query = "where should decoupling capacitors be placed"
@@ -64,6 +66,7 @@ def test_search_decoupling_capacitors(synthetic_kb: Path):
     assert top_hit.score > 0.5
 
 
+@pytest.mark.retrieval
 def test_search_limit_and_min_score(synthetic_kb: Path):
     """Verify limit and min_score threshold filters search results."""
     # Test limit=1
@@ -75,6 +78,7 @@ def test_search_limit_and_min_score(synthetic_kb: Path):
     assert len(hits_high_threshold) <= 1
 
 
+@pytest.mark.retrieval
 def test_get_chunk_by_id(synthetic_kb: Path):
     """Verify get_chunk returns chunk details or None for missing chunk."""
     chunk = get_chunk(1, synthetic_kb)
@@ -89,6 +93,7 @@ def test_get_chunk_by_id(synthetic_kb: Path):
     assert missing is None
 
 
+@pytest.mark.retrieval
 def test_list_books(synthetic_kb: Path):
     """Verify list_books returns accurate book metadata."""
     books = list_books(synthetic_kb)
@@ -100,6 +105,7 @@ def test_list_books(synthetic_kb: Path):
     assert b.chunks_count >= 1
 
 
+@pytest.mark.retrieval
 def test_embedding_model_mismatch_error(synthetic_kb: Path, tmp_path: Path):
     """Verify EmbeddingModelMismatchError is raised when database model differs."""
     # Create copy of DB with tampered embedding_model in meta table
