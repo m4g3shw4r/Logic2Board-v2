@@ -141,6 +141,7 @@ def test_header_detection_heuristics():
     assert ch is None and sec is None
 
 
+@pytest.mark.retrieval
 def test_chunking_paragraph_and_sentence_split():
     """Verify paragraph splitting, sentence splitting for long text, and short paragraph merging."""
     tokenizer = get_tokenizer()
@@ -167,6 +168,7 @@ def test_chunking_paragraph_and_sentence_split():
         assert c.page_number == 2
 
 
+@pytest.mark.retrieval
 def test_synthetic_pdf_ingestion_and_idempotence(tmp_path: Path):
     """Test full ingestion flow with synthetic PDF and verify deduplication and force re-ingestion."""
     pdf_path = create_synthetic_pdf(tmp_path / "synthetic_test.pdf")
@@ -202,6 +204,7 @@ def test_synthetic_pdf_ingestion_and_idempotence(tmp_path: Path):
     assert books3[0].chunks_count == res1.chunks_count
 
 
+@pytest.mark.retrieval
 @pytest.mark.slow
 @pytest.mark.skipif(not REAL_BOOKS_DIR.exists(), reason="Real books directory not present")
 def test_real_small_book_ingestion(tmp_path: Path):

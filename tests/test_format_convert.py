@@ -62,12 +62,13 @@ def test_import_eagle_minimal(tmp_path: Path):
 
 
 @pytest.mark.network
-def test_fab_package_produces_gerbers(tmp_path: Path):
-    from src.tools.format_convert.pipeline import fab_package
+def test_unqualified_converter_renderer_produces_gerbers(tmp_path: Path):
+    """Preserve native export coverage without claiming release approval."""
+    from src.tools.format_convert.pipeline import _render_unqualified_fab_package
     fixture = Path("tests/fixtures/kicad/demos/sonde_xilinx.kicad_pcb")
     if not fixture.exists():
         pytest.skip(f"fixture missing: {fixture}")
-    result = fab_package(fixture, tmp_path / "fab")
+    result = _render_unqualified_fab_package(fixture, tmp_path / "fab")
     assert result.ok, result.summary()
     assert (tmp_path / "fab" / "conversion_report.yaml").exists()
     assert (tmp_path / "fab" / "gerbers").exists()

@@ -1,14 +1,18 @@
-"""Test for Phase 27J Task 5 (S6): Leftover oracle gaps, honest ERC/DRC, and schematic pin types."""
-from pathlib import Path
-import pytest
-import shutil
+"""Test for Phase 27J Task 5 (S6): Leftover oracle gaps, honest ERC/DRC, and schematic pin types.
 
-from src.verification.gates import DEMO_SPECS_20, run_all_gates
+Private renderer calls exercise unqualified output behavior, not release approval.
+"""
+import shutil
+from pathlib import Path
+
+import pytest
+
 from src.emit.circuit import synthesize_circuit
 from src.emit.pcb import emit_pcb
+from src.emit.por import build_from_por_file, synthesize_por_circuit
+from src.emit.release import _render_unqualified_fab_bundle
 from src.emit.schematic import emit_schematic
-from src.emit.por import synthesize_por_circuit, build_from_por_file
-from src.emit.release import package_fab_release
+from src.verification.gates import DEMO_SPECS_20, run_all_gates
 from tests.test_phases_22_to_25_ground_truth import POR_DEMO_MAP
 
 
@@ -81,7 +85,7 @@ def test_build_from_por_file_runs_all_gates(tmp_path: Path):
         assert g in gates, f"Gate {g} missing from POR verification!"
 
 
-def test_release_measured_tolerances_only(tmp_path: Path):
+def test_unqualified_renderer_measured_tolerances_only(tmp_path: Path):
     """Verify outline_tolerance_mm and drill_hole_counts_match are None when unmeasured."""
     c1 = synthesize_circuit(DEMO_SPECS_20[0])
     p1 = tmp_path / "rel.kicad_pcb"
@@ -90,7 +94,7 @@ def test_release_measured_tolerances_only(tmp_path: Path):
     emit_schematic(c1, s1)
 
     out_dir = tmp_path / "rel_out"
-    bundle = package_fab_release(p1, out_dir, circuit=c1)
+    bundle = _render_unqualified_fab_bundle(p1, out_dir, circuit=c1)
 
     # When cross-check ran, tolerance is float and drills match
     assert bundle.outline_tolerance_mm is not None

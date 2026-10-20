@@ -1,8 +1,12 @@
-import pytest
 import sqlite3
 from pathlib import Path
+
+import pytest
+
 from src.knowledge.ingest import update_knowledge_base
 
+
+@pytest.mark.retrieval
 def test_incremental_update(tmp_path):
     books_dir = tmp_path / "books"
     books_dir.mkdir()
@@ -29,6 +33,7 @@ def test_incremental_update(tmp_path):
     report4 = update_knowledge_base(books_dir, db_path)
     assert report4.files_deleted == 1
     
+@pytest.mark.retrieval
 def test_authority(tmp_path):
     books_dir = tmp_path / "books"
     books_dir.mkdir()

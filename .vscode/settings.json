@@ -1,5 +1,5 @@
 {
-  "python.defaultInterpreterPath": "/home/m4/Projects/L2B/Logic2Board-v2/.venv/bin/python",
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv",
   "python.analysis.extraPaths": [
     "."
   ],

@@ -71,6 +71,7 @@ def get_fixture_hashes() -> dict[str, str]:
     return hashes
 
 
+@pytest.mark.native_kicad
 def test_export_dsn_creates_valid_specctra(tmp_path: Path):
     """Verify export_dsn produces a valid Specctra DSN with expected constructs."""
     dsn_path = tmp_path / "pair.dsn"
@@ -94,6 +95,7 @@ def test_export_dsn_missing_source_raises(tmp_path: Path):
         export_dsn(missing, dest)
 
 
+@pytest.mark.native_kicad
 def test_import_ses_creates_routed_board(tmp_path: Path):
     """Verify import_ses integrates SES session routes into PCB without modifying input."""
     before_hash = hashlib.sha256(SYNTHETIC_PAIR.read_bytes()).hexdigest()
@@ -153,6 +155,7 @@ def _real_freerouting_available() -> bool:
         return False
 
 
+@pytest.mark.native_kicad
 @pytest.mark.slow
 @pytest.mark.skipif(not _real_freerouting_available(), reason="Freerouting JAR or Java unavailable")
 def test_roundtrip_routing_full_cycle(tmp_path: Path):

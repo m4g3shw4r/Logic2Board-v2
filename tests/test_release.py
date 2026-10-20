@@ -1,13 +1,17 @@
-"""Tests for manufacturing release packaging and LCSC footprint provenance verification."""
-from pathlib import Path
+"""Tests for unqualified bundle rendering and LCSC footprint provenance checks.
+
+Private renderer calls exercise unqualified output behavior, not release approval.
+"""
 import csv
+from pathlib import Path
+
 import pytest
 import yaml
 
+from src.bom.generator import _normalize_package
 from src.emit.circuit import ComponentInstance, PinConnection, SynthesizedCircuit
 from src.emit.pcb import emit_pcb
-from src.emit.release import load_verified_lcsc_table, package_fab_release, resolve_lcsc_code
-from src.bom.generator import _normalize_package
+from src.emit.release import _render_unqualified_fab_bundle, load_verified_lcsc_table, resolve_lcsc_code
 
 
 @pytest.fixture
@@ -82,7 +86,7 @@ def test_every_bom_row_lcsc_code_resolves_to_matching_package(tmp_path: Path, cl
     pcb_path = tmp_path / "board.kicad_pcb"
     emit_pcb(clean_circuit, pcb_path)
 
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=pcb_path,
         output_dir=tmp_path / "release",
         include_lcsc=True,
@@ -180,9 +184,9 @@ def test_deliberately_wrong_footprint_returns_unverified_and_refuses(tmp_path: P
     pcb_path = tmp_path / "bad_board.kicad_pcb"
     emit_pcb(circuit, pcb_path)
 
-    # In strict mode, package_fab_release must refuse to emit
+    # In strict mode, _render_unqualified_fab_bundle must refuse to emit
     with pytest.raises(ValueError, match="BOM emission refused: unverified LCSC part"):
-        package_fab_release(
+        _render_unqualified_fab_bundle(
             pcb_path=pcb_path,
             output_dir=tmp_path / "bad_release",
             include_lcsc=True,

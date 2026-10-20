@@ -34,6 +34,7 @@ SYNTHETIC_PCB = "tests/fixtures/kicad/synthetic/pair.kicad_pcb"
 SYNTHETIC_SCH = "tests/fixtures/kicad/synthetic/symbol.kicad_sch"
 
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_end_to_end_sourcing_flow() -> None:
     """Step 1: Sourcing - Search components across distributors for LM317."""
@@ -53,6 +54,7 @@ async def test_end_to_end_sourcing_flow() -> None:
         assert "stock" in first
 
 
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_end_to_end_conversion_flow(tmp_path: Path) -> None:
     """Step 2: Conversion - Fetch component C25804 and convert to KiCad symbol & footprint."""
@@ -79,6 +81,7 @@ async def test_end_to_end_conversion_flow(tmp_path: Path) -> None:
     assert "(footprint" in fp_text
 
 
+@pytest.mark.retrieval
 @pytest.mark.asyncio
 async def test_end_to_end_knowledge_guidance() -> None:
     """Step 3: Knowledge - Query vector knowledge base for engineering guidelines."""
@@ -137,6 +140,8 @@ async def test_end_to_end_trace_analysis() -> None:
     assert diff_res[0].get("status") == "matched"
 
 
+@pytest.mark.retrieval
+@pytest.mark.network
 @pytest.mark.asyncio
 async def test_end_to_end_unified_pipeline(tmp_path: Path) -> None:
     """Sequential unified end-to-end pipeline simulating the complete engineering workflow."""

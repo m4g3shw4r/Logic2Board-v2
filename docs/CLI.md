@@ -1,24 +1,22 @@
 # Logic2Board CLI Reference
 
-The `l2b` command-line interface provides complete access to Logic2Board's autonomous PCB design, synthesis, verification, and manufacturing release capabilities.
+The `l2b` command-line interface provides draft design, synthesis, and engineering inspection commands. Public fabrication packaging is unavailable pending qualification of the final design and manufacturing artifacts.
 
 ## General Options
-All commands support `--json` to output machine-readable JSON data on stdout.
+Commands with `--json` can output machine-readable data on stdout. Refused build and release commands also fail with `--json`: they write an actionable message to stderr, exit 2, and emit no successful payload.
 
 ---
 
 ## Core Streamlined Workflow (7 Commands)
 
 ### 1. `l2b build [SPEC_OR_POR] -o DIR [--vin V] [--vout V] [--iout A] [--fab FAB] [--author AUTH] [--name NAME] [--board-size WxH]`
-The turnkey single-command text-to-Gerber release pipeline. Compiles natural language specifications or POR plans into verified KiCad hardware releases with Bogatin Chapter 24 manufacturing deliverables.
-- `SPEC_OR_POR`: Natural language string (e.g. `"12V to 3.3V 1.5A buck with STM32 and I2C sensor"`) or path to `por.yaml`
-- `-o, --output-dir`: Output directory for generated project files
-- `--vin, --vout, --iout`: Voltage and current rail specifications (optional overrides)
-- `--fab`: Target manufacturer (default: `jlcpcb`)
-- `--author`: Author tag for release package (default: `L2B`)
-- `--name`: Project base name
-- `--board-size`: Explicit board dimensions `WxH` in mm (e.g. `65x45`)
-- **Automated Gates:** Outline (closed), Reconcile (100% net parity), Fab Check (0 DRC violations), Review (0 failed rules), and Release Checklist (6/6 Bogatin rules).
+Unavailable pending final-artifact qualification. Text input, POR-file input,
+flags-only input, and `--json` all refuse before input inspection, generation, or
+output-directory creation. The command writes the shared refusal reason to stderr
+and exits 2. Existing arguments remain accepted; no flag enables release.
+
+Use the separate `plan`, `emit`, or `por` commands for unqualified engineering
+inspection. Their outputs do not grant release approval.
 
 ### 2. `l2b plan [TEXT_SPEC] [-o POR_PATH] [--vin V] [--vout V] [--iout A] [--fab FAB]`
 Compiles and validates multi-block system architectures (Plan of Record) with automatic power budgeting and interface checking.
@@ -34,11 +32,12 @@ Unified 4-gate verification scorecard for any KiCad PCB layout.
 - `--only`: Restrict check to `all`, `outline`, `reconcile`, `fab`, or `review`
 
 ### 4. `l2b release PCB_PATH -o DIR [--author AUTH] [--name NAME]`
-Packages the three primary Bogatin Chapter 24 manufacturing deliverables:
-- `<Author>_Gerber_<BoardName>_<DateCode>.zip` (RS-274X copper, soldermask, paste, silkscreen, Edge.Cuts outline, and Excellon drill)
-- `<Author>_BOM_<BoardName>_<DateCode>.csv` (Part values, designators, footprints, MPNs, quantities)
-- `<Author>_PnP_<BoardName>_<DateCode>.csv` (Component centroid positions, rotation, layers)
-- Verifies the 6-rule release checklist (no spaces in filenames, consistent author prefix, required layers present, zero mechanical CAD bloat in zip).
+Unavailable pending final-artifact qualification. The command writes the shared
+refusal reason to stderr and exits 2, including with `--json`. It does not inspect
+the input, change the output directory, run exporters, or print a release checklist.
+
+Neither a legacy `all_passed` result, provenance check, checklist, caller approval,
+nor successful native export authorizes release. There is no approval switch.
 
 ### 5. `l2b lib <SUBCOMMAND>`
 Grouped component library management:
@@ -78,7 +77,7 @@ All existing 36 flat commands remain fully supported for backward compatibility:
 - `l2b info`: Shows system capabilities, tool versions, and Freerouting availability
 - `l2b lookup QUERY`: Direct literature search alias
 - `l2b books`: List ingested books
-- `l2b source KEYWORDS`: Multi-distributor component search
+- `l2b source KEYWORDS`: Multi-distributor component search. Its exact-MPN route preserves separate offers and rejects substitutions; see [exact comparison and caller behavior](exact-mpn-lookup.md).
 - `l2b convert LCSC_CODE`: EasyEDA part converter
 - `l2b drc PCB_PATH`: Standalone KiCad DRC
 - `l2b erc SCH_PATH`: Standalone KiCad ERC
@@ -93,3 +92,19 @@ All existing 36 flat commands remain fully supported for backward compatibility:
 - `l2b review PCB_PATH`: Deterministic board review
 - `l2b emit`: Flat circuit and layout emitter
 - `l2b por POR_PATH`: Flat multi-block system synthesizer
+
+## Format conversion and release authority
+
+`l2b-convert fab INPUT -o DIR` returns a failed result without inspecting input,
+resolving paths, running export steps, or writing a conversion report. The CLI exits
+1 and writes the shared refusal reason to stderr, including with `-q/--quiet`.
+
+Individual `l2b-convert export` commands, import, mechanical conversion, and document
+knowledge commands remain available. Raw conversion success means only that the
+operation completed. It does not mean the design or manufacturing output is
+fabrication-qualified, and no raw command grants release approval.
+
+R1 establishes an application release-authority refusal boundary only. It does not
+prevent manual external-tool use or private Python calls. It does not establish
+correct electronics, verified sourcing, complete provenance, qualified exports, or
+physical validation. A legacy checklist is not manufacturing qualification.

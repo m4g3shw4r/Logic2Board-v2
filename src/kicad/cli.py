@@ -26,10 +26,10 @@ from typing import Any
 _DRC_RESULT_CACHE: dict[tuple[str, bool, tuple[str, ...]], DrcResult] = {}
 _ERC_RESULT_CACHE: dict[tuple[str, bool, tuple[str, ...]], ErcResult] = {}
 
-DEFAULT_KICAD_CLI = "/usr/bin/kicad-cli"
-DEFAULT_SYMBOL_DIR = "/usr/share/kicad/symbols"
-DEFAULT_FOOTPRINT_DIR = "/usr/share/kicad/footprints"
-DEFAULT_LOG_FILE = Path.home() / ".cache" / "l2b" / "kicad-cli-warnings.log"
+DEFAULT_KICAD_CLI = os.environ.get("L2B_KICAD_CLI", "/usr/bin/kicad-cli")
+DEFAULT_SYMBOL_DIR = os.environ.get("KICAD10_SYMBOL_DIR", "/usr/share/kicad/symbols")
+DEFAULT_FOOTPRINT_DIR = os.environ.get("KICAD10_FOOTPRINT_DIR", "/usr/share/kicad/footprints")
+DEFAULT_LOG_FILE = Path(os.environ.get("L2B_KICAD_LOG_FILE", str(Path.home() / ".cache" / "l2b" / "kicad-cli-warnings.log")))
 
 # Exact pattern matching the known KiCad 10.0.6 assertion noise
 ASSERTION_PATTERN = re.compile(

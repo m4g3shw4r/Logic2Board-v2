@@ -8,7 +8,7 @@ project-excludes = [
     "legacy/",
 ]
 search-path = ["."]
-python-version = "3.14.0"
+python-version = "3.12.14"
 infer-with-first-use = false
 
 [errors]

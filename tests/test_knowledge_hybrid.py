@@ -144,6 +144,7 @@ def test_seed_facts_count_and_new_facts():
         assert fid in fact_ids, f"Expected seed fact {fid} missing from books/_facts_seed.yaml"
 
 
+@pytest.mark.retrieval
 def test_hybrid_search_rrf_scoring():
     db_path = Path("data/knowledge.db")
     if not db_path.exists():
@@ -158,6 +159,7 @@ def test_hybrid_search_rrf_scoring():
     assert top.page_number is not None
 
 
+@pytest.mark.retrieval
 def test_hybrid_search_block_type_filter():
     db_path = Path("data/knowledge.db")
     if not db_path.exists():
@@ -215,6 +217,7 @@ def test_extract_rules_for_proposal_ldo():
     assert "power_dissipation_w" in descriptions or "thermal" in descriptions.lower() or "ldo" in descriptions.lower()
 
 
+@pytest.mark.retrieval
 def test_cli_lookup_shows_block_type():
     db_path = Path("data/knowledge.db")
     if not db_path.exists():

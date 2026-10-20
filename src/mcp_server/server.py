@@ -186,13 +186,15 @@ async def search_components(
 
 @server.tool()
 async def find_part_by_mpn(mpn: str) -> list[dict]:
-    """Find a specific electronic component across distributors by exact MPN, deduplicated and sorted by stock.
+    """Find exact MPN offers across distributors, preserving separate rows and sorting by stock.
 
     Args:
         mpn: Manufacturer Part Number to locate.
 
     Returns:
-        List of candidate parts matching the MPN sorted in descending stock order.
+        List of unchanged exact offers sorted by descending stock, with stable ties.
+        Only outer whitespace and ASCII letter case are ignored; no match returns [].
+        Invalid input uses the existing error result. Matches are not qualified parts.
     """
     def _run() -> list[dict]:
         aggregator = PartAggregator()
@@ -548,8 +550,9 @@ async def design_info() -> dict:
 async def mcp_acquire_component(mpn_or_lcsc: str) -> dict[str, Any]:
     """Acquire a component and generate symbol, footprint, and datasheet."""
     def _run():
-        from src.library.acquire import acquire_component
         from pathlib import Path
+
+        from src.library.acquire import acquire_component
         entry = acquire_component(mpn_or_lcsc, Path("library"))
         return entry.model_dump()
     try:
@@ -561,8 +564,9 @@ async def mcp_acquire_component(mpn_or_lcsc: str) -> dict[str, Any]:
 async def mcp_list_library_components() -> list[dict[str, Any]]:
     """List all components in the library."""
     def _run():
-        from src.library.manager import LibraryIndex
         from pathlib import Path
+
+        from src.library.manager import LibraryIndex
         idx = LibraryIndex(Path("library/index.db"))
         return [e.model_dump() for e in idx.list_all()]
     try:
@@ -574,8 +578,9 @@ async def mcp_list_library_components() -> list[dict[str, Any]]:
 async def mcp_get_library_component(mpn: str) -> dict[str, Any]:
     """Get details of a specific component from the library."""
     def _run():
-        from src.library.manager import LibraryIndex
         from pathlib import Path
+
+        from src.library.manager import LibraryIndex
         idx = LibraryIndex(Path("library/index.db"))
         entry = idx.get(mpn)
         return entry.model_dump() if entry else {"error": "Not found"}

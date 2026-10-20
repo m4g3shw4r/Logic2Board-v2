@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from src.kicad.cli import (
     export_schematic_netlist,
     filter_kicad_stderr,
@@ -58,6 +60,7 @@ def test_assertion_warning_filter_works(tmp_path):
     assert 'assert "m_choices' not in log_content
 
 
+@pytest.mark.native_kicad
 def test_drc_empty_board():
     """Verify DRC on empty-board.kicad_pcb.
 
@@ -82,6 +85,7 @@ def test_drc_empty_board():
     assert len(non_outline) == 0
 
 
+@pytest.mark.native_kicad
 def test_drc_synthetic_pair_known_violations():
     """Verify DRC on synthetic/pair.kicad_pcb returns known violation counts."""
     result = run_pcb_drc(PAIR_BOARD)
@@ -96,6 +100,7 @@ def test_drc_synthetic_pair_known_violations():
     assert "via_dangling" in types or "lib_footprint_issues" in types
 
 
+@pytest.mark.native_kicad
 def test_fixtures_unchanged_after_drc_and_export():
     """Verify all fixture files remain completely unmodified by DRC and netlist export."""
     hashes_before = {p: file_sha256(p) for p in TESTED_FIXTURES}
@@ -110,6 +115,7 @@ def test_fixtures_unchanged_after_drc_and_export():
     assert hashes_before == hashes_after, "DRC or netlist export modified a fixture file!"
 
 
+@pytest.mark.native_kicad
 def test_export_schematic_netlist():
     """Verify export_schematic_netlist produces valid KiCad S-expression netlist."""
     netlist_text = export_schematic_netlist(SYMBOL_SCH)

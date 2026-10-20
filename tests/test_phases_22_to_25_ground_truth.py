@@ -1,13 +1,15 @@
 """Ground-Truth Independent Oracles, Recomputed Power Physics, Provenance/UNKNOWN Gates,
 Mutation Testing Harness & Import Contracts Tests (Phases 22–25 — Decisions D1–D10).
+
+Private renderer calls exercise unqualified output behavior, not release approval.
 """
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,7 +23,7 @@ from src.emit.por import (
     SystemPOR,
     synthesize_por_circuit,
 )
-from src.emit.release import package_fab_release
+from src.emit.release import _render_unqualified_fab_bundle
 from src.emit.schematic import emit_schematic
 from src.models.ir import Board, Component
 from src.propose.models import DesignSpec
@@ -34,7 +36,6 @@ from src.verification.import_contracts import check_import_contracts
 from src.verification.mutation import run_mutation_suite
 from src.verification.provenance import check_provenance_gate
 from src.verification.sweep import run_parametric_sweep
-
 
 POR_DEMO_MAP = {
     "demo_12_por_stm32_i2c": SystemPOR(
@@ -144,8 +145,8 @@ def test_d1_kicad_cli_pcb_drc_demo_specs(tmp_path: Path, routed_baseline: dict[s
 # =============================================================================
 
 
-def test_d1_kicad_export_cross_check_and_spice(tmp_path: Path, emitted_baselines: dict[str, Any]):
-    """Verify package_fab_release uses kicad-cli export + cross-check (<1um) and simulate_emitted_schematic simulates schematic."""
+def test_d1_unqualified_renderer_cross_check_and_spice(tmp_path: Path, emitted_baselines: dict[str, Any]):
+    """Verify _render_unqualified_fab_bundle uses kicad-cli export + cross-check (<1um) and simulate_emitted_schematic simulates schematic."""
     base = emitted_baselines["buck"]
     pcb_p = tmp_path / "release_test.kicad_pcb"
     sch_p = tmp_path / "release_test.kicad_sch"
@@ -153,7 +154,7 @@ def test_d1_kicad_export_cross_check_and_spice(tmp_path: Path, emitted_baselines
     shutil.copy2(base["sch"], sch_p)
 
     out_dir = tmp_path / "fab_release_out"
-    bundle = package_fab_release(pcb_p, output_dir=out_dir)
+    bundle = _render_unqualified_fab_bundle(pcb_p, output_dir=out_dir)
 
     assert bundle.gerber_exporter_source == "kicad-cli+crosscheck"
     assert bundle.outline_tolerance_mm is not None

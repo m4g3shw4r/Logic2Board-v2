@@ -1,7 +1,7 @@
 # Logic2Board (L2B)
 
 > **A local, privacy-first second brain for PCB engineering.**  
-> Takes a board from problem statement to manufacturing-ready Gerbers, with every decision auditable, every part sourced across live distributors, every physics constraint verified, and every claim cited.
+> Supports draft PCB engineering and inspection. Public fabrication packaging is unavailable pending qualification of the final design and manufacturing artifacts.
 
 Logic2Board is a design automation harness and reasoning layer built on top of **KiCad** and **Freerouting**. It augments human electrical engineers by combining a deterministic design pipeline, multi-distributor sourcing, multi-objective Pareto optimization, physical SPICE simulation, and a typed engineering fact store with formal physical derivation.
 
@@ -16,7 +16,7 @@ Logic2Board is a design automation harness and reasoning layer built on top of *
 - **Automated Verification Pipeline (`l2b drc`, `l2b erc`, `l2b reconcile`, `l2b outline`)**: Headless DRC/ERC execution, Edge.Cuts continuity verification, and 1-to-1 schematic ↔ layout reconciliation.
 - **Autorouting Harness (`l2b autoroute`)**: Lossless Specctra DSN/SES export, Freerouting execution, and trace geometry analysis (net lengths, differential pair skew).
 - **Model Context Protocol (MCP) Server**: Exposes 18 EDA tools to AI coding assistants via standard stdio JSON-RPC.
-- **Format Converter (`l2b-convert`)**: Imports third-party CAD files (Altium, Eagle) and exports fabrication bundles (Gerbers, Drill, Pick-and-Place, IPC-2581) and 3D mechanical models (STEP).
+- **Format Converter (`l2b-convert`)**: Imports third-party CAD files (Altium, Eagle) and performs raw format conversions and mechanical exports (STEP). Fabrication packaging is unavailable pending final-artifact qualification.
 - **Document to Markdown (`l2b-doc-to-md`)**: Converts datasheets and textbooks into Markdown while extracting and captioning diagrams via local vision models.
 
 ---
@@ -91,6 +91,8 @@ Manufacturing Gerbers + 3D Models + Costed BOM
 
 ### Environment Setup
 
+For reproducible Windows development through K6, see [Windows setup and verification](docs/windows-development.md).
+
 ```bash
 # Clone repository
 git clone https://github.com/m4g3shw4r/Logic2Board-v2.git
@@ -118,7 +120,18 @@ l2b bom my_board.kicad_pcb --quantity 100
 # 4. Search engineering textbooks with citations
 l2b lookup "decoupling capacitor placement loop inductance"
 
-# 5. Export fabrication Gerbers and 3D STEP mechanical models
-l2b-convert fab my_board.kicad_pcb -o ./dist/fab/
+# 5. Export unqualified raw Gerbers and mechanical models for inspection
+l2b-convert export my_board.kicad_pcb --to gerbers -o ./dist/raw-gerbers/
 l2b-convert mech my_board.kicad_pcb -o ./dist/mech/
 ```
+
+Public `l2b build`, `l2b release`, and `l2b-convert fab` refuse without writing
+artifacts. There is no release profile or override. Separate draft commands
+(`plan`, `emit`, `por`) and raw conversions remain available for inspection.
+Conversion success means only that the operation completed; it does not mean the
+design or manufacturing output is fabrication-qualified. No raw command grants
+release approval.
+
+R1 establishes refusal behavior only. It does not establish correct electronics,
+verified sourcing, complete provenance, qualified exports, or physical validation.
+See [the R1 review handoff](R1-HANDOFF.md).

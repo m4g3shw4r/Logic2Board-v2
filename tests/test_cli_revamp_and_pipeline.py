@@ -1,27 +1,29 @@
-"""Comprehensive tests for Phase 21: CLI Revamp & Turnkey Text-to-Gerber Pipeline.
+"""Tests for intent parsing, unqualified rendering, CLI inspection, and release refusal.
 
 Verifies:
 1. parse_text_to_por intent parsing (rail, mcu, peripherals, crossover, fab, sizing)
-2. package_fab_release (RS-274X Gerbers, Excellon DRL, BOM CSV, PnP CSV, Bogatin Ch. 24 checklist)
-3. l2b build end-to-end turnkey text-to-Gerber CLI execution and 5-gate verification
+2. Private unqualified rendering of Gerbers, drill, BOM, PnP, and legacy checklist
+3. l2b build refuses release; separate draft and gate tests retain engineering checks
 4. l2b plan, l2b check, l2b release CLI commands
 5. Grouped namespace subcommands (l2b lib, l2b kb, l2b fab)
+
+Private renderer calls exercise unqualified output behavior, not release approval.
 """
 from __future__ import annotations
 
 import csv
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 import pytest
 
 from src.emit.intent import parse_text_to_por
 from src.emit.por import SystemPOR, validate_system_por
-from src.emit.release import package_fab_release, verify_release_checklist
+from src.emit.release import _render_unqualified_fab_bundle, verify_release_checklist
 
 
 def run_l2b(*args: str) -> subprocess.CompletedProcess[str]:
@@ -30,6 +32,7 @@ def run_l2b(*args: str) -> subprocess.CompletedProcess[str]:
         [sys.executable, "-m", "src.cli.main", *args],
         capture_output=True,
         text=True,
+        timeout=30,
     )
 
 
@@ -117,10 +120,10 @@ def test_intent_parser_spi_flash_peripheral():
 # ==============================================================================
 
 
-def test_package_fab_release_filenames_and_structure(tmp_path: Path):
-    """Verify Bogatin Section 24.3 strict naming and deliverables bundle."""
+def test_unqualified_renderer_filenames_and_structure(tmp_path: Path):
+    """Verify legacy filenames and structure in an unqualified inspection bundle."""
     synthetic_pcb = Path("tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb")
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=synthetic_pcb,
         output_dir=tmp_path,
         author="M4 Author",  # Has spaces -> must be sanitized to M4_Author
@@ -138,10 +141,10 @@ def test_package_fab_release_filenames_and_structure(tmp_path: Path):
     assert bundle.pnp_csv_path.name == "M4_Author_PnP_sonde_board_20261016.csv"
 
 
-def test_package_fab_release_gerber_and_drill_layers(tmp_path: Path):
+def test_unqualified_renderer_gerber_and_drill_layers(tmp_path: Path):
     """Verify RS-274X headers, Excellon DRL format, and required layers in zip."""
     synthetic_pcb = Path("tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb")
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=synthetic_pcb,
         output_dir=tmp_path,
         author="L2B",
@@ -169,10 +172,10 @@ def test_package_fab_release_gerber_and_drill_layers(tmp_path: Path):
         assert "M30" in drl_content
 
 
-def test_package_fab_release_bom_and_pnp_csv_columns(tmp_path: Path):
+def test_unqualified_renderer_bom_and_pnp_csv_columns(tmp_path: Path):
     """Verify BOM and PnP CSV column headers and non-empty rows."""
     synthetic_pcb = Path("tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb")
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=synthetic_pcb,
         output_dir=tmp_path,
         author="L2B",
@@ -276,19 +279,16 @@ def test_cli_check_command_json_output():
     assert data["fab_check"]["fab"] == "jlcpcb"
 
 
-def test_cli_release_command(tmp_path: Path):
-    """Verify standalone l2b release packages PCB into deliverables."""
-    pcb = "tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb"
-    res = run_l2b("release", pcb, "-o", str(tmp_path), "--author", "Tester", "--name", "demo_board")
-    assert res.returncode == 0
-    assert "TURNKEY FAB RELEASE DELIVERABLES: demo_board" in res.stdout
-    assert "BOGATIN CH. 24 RELEASE CHECKLIST: [PASS]" in res.stdout
-
-    # Confirm files on disk
-    zips = list(tmp_path.glob("*.zip"))
-    boms = list(tmp_path.glob("*.csv"))
-    assert len(zips) == 1
-    assert len(boms) == 2  # 1 BOM + 1 PnP
+def test_cli_release_command_refuses(tmp_path: Path):
+    """The standalone release command reports an operational refusal."""
+    res = run_l2b(
+        "release", "tests/fixtures/kicad/synthetic/sonde-xilinx.kicad_pcb",
+        "-o", str(tmp_path), "--author", "Tester", "--name", "demo_board",
+    )
+    assert res.returncode == 2
+    assert "Fabrication release is unavailable" in res.stderr
+    assert res.stdout == ""
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_cli_grouped_lib_list():
@@ -316,87 +316,15 @@ def test_cli_grouped_fab_list():
 # ==============================================================================
 
 
-def test_cli_build_text_to_gerber_end_to_end(tmp_path: Path):
-    """Verify single-command turnkey text-to-gerber pipeline with 5-gate verification."""
-    spec = "12V to 3.3V 1.5A buck with STM32 MCU, I2C BME280 sensor, and UART debug header for JLCPCB"
-    res = run_l2b(
-        "build",
-        spec,
-        "-o",
-        str(tmp_path),
-        "--author",
-        "M4",
-        "--name",
-        "turnkey_node",
-    )
-    assert res.returncode == 0
-    stdout = res.stdout
-
-    assert "L2B TURNKEY TEXT-TO-GERBER BUILD: turnkey_node" in stdout
-    assert "Release Name:     M4_BOARD_turnkey_node_" in stdout
-    assert "5-GATE CDR & RELEASE VERIFICATION:" in stdout
-    assert "Outline:           [CLOSED]" in stdout
-    assert "Reconcile:         [PASS]" in stdout
-    assert "Fab Check:         [PASS]" in stdout
-    assert "Review:            [PASS]" in stdout
-    assert "Release Checklist: [PASS]" in stdout
-
-    # Verify generated deliverables on disk
-    por_file = tmp_path / "turnkey_node_por.yaml"
-    sch_file = tmp_path / "turnkey_node.kicad_sch"
-    pcb_file = tmp_path / "turnkey_node.kicad_pcb"
-    assert por_file.is_file()
-    assert sch_file.is_file()
-    assert pcb_file.is_file()
-
-    zips = list(tmp_path.glob("M4_Gerber_turnkey_node_*.zip"))
-    assert len(zips) == 1
-    with zipfile.ZipFile(zips[0]) as zf:
-        names = zf.namelist()
-        assert "turnkey_node.GTL" in names
-        assert "turnkey_node.GBL" in names
-        assert "turnkey_node.GKO" in names
-        assert "turnkey_node.DRL" in names
-
-
-def test_cli_build_with_flags_only(tmp_path: Path):
-    """Verify l2b build works with --vin/--vout/--iout flags without text spec."""
-    res = run_l2b(
-        "build",
-        "-o",
-        str(tmp_path),
-        "--vin",
-        "5.0",
-        "--vout",
-        "3.3",
-        "--iout",
-        "0.5",
-        "--name",
-        "flag_regulator",
-    )
-    assert res.returncode == 0
-    assert (tmp_path / "flag_regulator.kicad_sch").is_file()
-    assert (tmp_path / "flag_regulator.kicad_pcb").is_file()
-    zips = list(tmp_path.glob("*_Gerber_flag_regulator_*.zip"))
-    assert len(zips) == 1
-
-
-def test_cli_build_json_output(tmp_path: Path):
-    """Verify l2b build --json emits parseable structured release payload."""
-    res = run_l2b(
-        "build",
-        "12V to 5V 1A buck",
-        "-o",
-        str(tmp_path),
-        "--name",
-        "json_demo",
-        "--json",
-    )
-    assert res.returncode == 0
-    data = json.loads(res.stdout)
-    assert data["name"] == "json_demo"
-    assert Path(data["por_path"]).is_file()
-    assert Path(data["schematic_path"]).is_file()
-    assert Path(data["pcb_path"]).is_file()
-    assert Path(data["gerber_zip"]).is_file()
-    assert data["release_checklist"]["passed"] is True
+@pytest.mark.parametrize("arguments", [
+    ["12V to 3.3V 1.5A buck with STM32 MCU, I2C BME280 sensor, and UART debug header for JLCPCB"],
+    ["--vin", "5.0", "--vout", "3.3", "--iout", "0.5", "--name", "flag_regulator"],
+    ["12V to 5V 1A buck", "--name", "json_demo", "--json"],
+], ids=["text", "flags", "json"])
+def test_cli_build_refuses_release(tmp_path: Path, arguments: list[str]):
+    """Every formerly successful build route refuses without generating files."""
+    res = run_l2b("build", *arguments, "-o", str(tmp_path))
+    assert res.returncode == 2
+    assert "Fabrication release is unavailable" in res.stderr
+    assert res.stdout == ""
+    assert list(tmp_path.iterdir()) == []

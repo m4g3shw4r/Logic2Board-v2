@@ -1,29 +1,26 @@
-"""Turnkey Fab Release Packager (Bogatin Ch. 24 Compliance).
+"""Public fabrication refusal and private, unqualified bundle rendering.
 
-Packages the three primary manufacturing deliverables required by Bogatin Chapter 24:
-1. RS-274X Gerber & Excellon NC Drill ZIP (<Author>_Gerber_<BoardName>_<DateCode>.zip)
-2. Bill of Materials CSV (<Author>_BOM_<BoardName>_<DateCode>.csv)
-3. Pick-and-Place Centroid CSV (<Author>_PnP_<BoardName>_<DateCode>.csv)
-with strict naming rules and a 6-item release checklist verifier.
+The legacy renderer and checklist remain for engineering inspection and regression
+coverage. Neither rendering success nor a passing checklist grants release approval.
 """
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass, field
 import datetime
-import io
 import math
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
-from typing import Any
 import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
+from src.core.release_policy import refuse_fabrication_release
 from src.emit.circuit import SynthesizedCircuit
 from src.kicad.reader import read_file
-from src.models.ir import Board, Footprint, Pad, Track, Via
+from src.models.ir import Board
 
 
 @dataclass
@@ -572,7 +569,7 @@ def verify_release_checklist(
     author: str,
     project_name: str,
 ) -> tuple[bool, dict[str, bool]]:
-    """Validate Bogatin Chapter 24 manufacturing deliverable checklist."""
+    """Check legacy bundle structure; a passing checklist does not grant release approval."""
     items: dict[str, bool] = {}
 
     # 1. No spaces in filenames (Bogatin Section 24.3, p. 488)
@@ -760,7 +757,7 @@ def validate_gerber_reimport(
         frot = getattr(fp.position, "rotation", 0.0) or 0.0
         rad = math.radians(frot)
         for pad in fp.pads:
-            if any("F.Cu" in str(l) or "*.Cu" in str(l) for l in pad.layers):
+            if any("F.Cu" in str(layer) or "*.Cu" in str(layer) for layer in pad.layers):
                 px = pad.position.x
                 py = pad.position.y
                 wx = fx + px * math.cos(rad) - py * math.sin(rad)
@@ -802,11 +799,30 @@ def package_fab_release(
     include_lcsc: bool = False,
     strict_lcsc: bool = False,
 ) -> FabReleaseBundle:
-    """Package the 3 Bogatin Chapter 24 manufacturing deliverables:
+    """Refuse fabrication release for every accepted input.
 
-    1. <Author>_Gerber_<BoardName>_<DateCode>.zip
-    2. <Author>_BOM_<BoardName>_<DateCode>.csv
-    3. <Author>_PnP_<BoardName>_<DateCode>.csv
+    All legacy arguments remain accepted for compatibility. None authorizes release.
+    Raises FabricationReleaseUnavailable before input inspection or output changes;
+    no FabReleaseBundle is returned.
+    """
+    refuse_fabrication_release()
+
+
+def _render_unqualified_fab_bundle(
+    pcb_path: Path,
+    output_dir: Path,
+    author: str = "L2B",
+    project_name: str | None = None,
+    date_code: str | None = None,
+    circuit: SynthesizedCircuit | None = None,
+    include_lcsc: bool = False,
+    strict_lcsc: bool = False,
+) -> FabReleaseBundle:
+    """Render the legacy ZIP, BOM, and PnP bundle for internal inspection.
+
+    This private renderer preserves historical behavior, including incomplete checks
+    and native-export fallback. Its outputs and checklist are not fabrication-qualified.
+    It is not a supported release API or an approval bypass.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     raw_board_name = project_name or pcb_path.stem
@@ -870,13 +886,15 @@ def package_fab_release(
     if kicad_cli_bin and pcb_path.exists():
         try:
             with tempfile.TemporaryDirectory(prefix="l2b_kicad_export_") as stage_dir:
-                stage_path = Path(stage_dir)
+                stage_path = Path(stage_dir).resolve()
                 staged_pcb = stage_path / pcb_path.name
                 shutil.copy2(pcb_path, staged_pcb)
 
                 # Refill zones and save board before plotting Gerbers
                 subprocess.run(
-                    [kicad_cli_bin, "pcb", "drc", "--refill-zones", "--save-board", str(staged_pcb)],
+                    [kicad_cli_bin, "pcb", "drc", "--refill-zones", "--save-board",
+                     "-o", str(stage_path / f"{staged_pcb.stem}-drc.rpt"), str(staged_pcb)],
+                    cwd=stage_path,
                     check=False,
                     capture_output=True,
                     timeout=60,
@@ -884,18 +902,21 @@ def package_fab_release(
 
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "gerbers", "-o", str(stage_path) + "/", str(staged_pcb)],
+                    cwd=stage_path,
                     check=True,
                     capture_output=True,
                     timeout=60,
                 )
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "drill", "-o", str(stage_path) + "/", "-u", "mm", str(staged_pcb)],
+                    cwd=stage_path,
                     check=True,
                     capture_output=True,
                     timeout=60,
                 )
                 subprocess.run(
                     [kicad_cli_bin, "pcb", "export", "pos", "-o", str(stage_path) + "/", "--units", "mm", str(staged_pcb)],
+                    cwd=stage_path,
                     check=False,
                     capture_output=True,
                     timeout=60,

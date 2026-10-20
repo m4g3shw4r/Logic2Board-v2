@@ -1,12 +1,28 @@
-import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
+
 from src.library.datasheet import acquire_datasheet
+from src.sourcing.types import PartCandidate
+
+
+@pytest.fixture(autouse=True)
+def mock_exact_lookup(monkeypatch):
+    """Keep downloader tests isolated from catalog providers and existing caches."""
+    monkeypatch.setattr("src.library.datasheet.find_part_by_mpn", lambda _: [])
+
+
+def synthetic_part(mpn, url):
+    """Supply explicit synthetic identity metadata for the downloader behavior."""
+    return PartCandidate(mpn=mpn, provider="lcsc", provider_part_id="synthetic",
+                         manufacturer="Synthetic Maker", package_code="Synthetic Package", datasheet_url=url)
+
 
 @patch("src.library.datasheet.httpx.Client")
 @patch("src.library.datasheet.LcscClient")
 def test_acquire_datasheet_success(mock_lcsc, mock_httpx, tmp_path):
-    mock_lcsc.return_value.get_part.return_value = MagicMock(datasheet_url="http://example.com/sheet.pdf")
+    mock_lcsc.return_value.get_part.return_value = synthetic_part("TEST/MPN:1", "http://example.com/sheet.pdf")
     
     mock_resp = MagicMock()
     mock_resp.content = b"%PDF-1.4 mock content"
@@ -40,7 +56,7 @@ def test_acquire_datasheet_404(mock_lcsc, tmp_path):
 @patch("src.library.datasheet.httpx.Client")
 @patch("src.library.datasheet.LcscClient")
 def test_acquire_datasheet_not_pdf(mock_lcsc, mock_httpx, tmp_path):
-    mock_lcsc.return_value.get_part.return_value = MagicMock(datasheet_url="http://example.com/bad.pdf")
+    mock_lcsc.return_value.get_part.return_value = synthetic_part("BAD_PDF", "http://example.com/bad.pdf")
     
     mock_resp = MagicMock()
     mock_resp.content = b"<html>Not a pdf</html>"
@@ -60,7 +76,7 @@ def test_acquire_datasheet_not_pdf(mock_lcsc, mock_httpx, tmp_path):
 @patch("src.library.datasheet.httpx.Client")
 @patch("src.library.datasheet.LcscClient")
 def test_acquire_datasheet_exception(mock_lcsc, mock_httpx, tmp_path):
-    mock_lcsc.return_value.get_part.return_value = MagicMock(datasheet_url="http://example.com/error.pdf")
+    mock_lcsc.return_value.get_part.return_value = synthetic_part("ERROR_PDF", "http://example.com/error.pdf")
     mock_client = MagicMock()
     import httpx
     mock_client.get.side_effect = httpx.TimeoutException("timeout")

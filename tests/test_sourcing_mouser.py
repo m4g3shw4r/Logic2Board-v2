@@ -192,6 +192,7 @@ def test_mouser_mock_response_parsing(tmp_path: Path):
     assert c.lifecycle_status == "active"
 
 
+@pytest.mark.network
 @pytest.mark.skipif(not _mouser_key_looks_approved(), reason="MOUSER_API_KEY is not configured or unapproved")
 def test_mouser_search_live():
     """Live test for Mouser catalog when credentials exist and are approved."""

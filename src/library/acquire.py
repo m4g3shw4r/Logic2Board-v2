@@ -1,32 +1,48 @@
+import logging
 import re
-from pathlib import Path
-from datetime import datetime, UTC
 import shutil
+from datetime import UTC, datetime
+from pathlib import Path
 
-from src.library.manager import LibraryEntry, LibraryIndex, resolve_paths
 from src.library.datasheet import acquire_datasheet
 from src.library.extract import extract_datasheet_data
-from src.library.symbol_gen import generate_symbol
 from src.library.footprint_gen import generate_footprint
+from src.library.manager import LibraryEntry, LibraryIndex, resolve_paths
+from src.library.symbol_gen import generate_symbol
 from src.sourcing.aggregator import find_part_by_mpn
+from src.sourcing.identity import mpn_key, unambiguous_mpn_candidates
 from src.sourcing.lcsc import LcscClient
-from src.sourcing.types import PartSearchQuery
-from typing import Callable
+from src.sourcing.types import PartCandidate, PartSearchQuery
 
-def _resolve_lcsc_code(mpn: str, candidate) -> str | None:
-    if candidate and getattr(candidate, "provider", None) == "lcsc" and candidate.provider_part_id:
+
+def _resolve_lcsc_code(mpn: str, candidate: PartCandidate | None) -> str | None:
+    """Resolve a supplier code only for the selected exact identity.
+
+    Return None when no matching offer exists or lookup fails. Raise SourcingError
+    when fresh exact offers conflict with the selected manufacturer/package identity.
+    """
+    selected = unambiguous_mpn_candidates(mpn, [candidate] if candidate else [])
+    if not selected:
+        return None
+    if candidate.provider == "lcsc" and candidate.provider_part_id:
         return candidate.provider_part_id
     try:
-        res = LcscClient().search(PartSearchQuery(keywords=mpn, max_results=5))
-        for p in getattr(res, "results", []):
-            if p.mpn.lower() == mpn.lower():
-                return p.provider_part_id
-    except Exception:
-        pass
-    return None
+        result = LcscClient().search(PartSearchQuery(keywords=mpn, max_results=5))
+    except Exception as exc:
+        logging.warning("LCSC code lookup failed for %s: %s", mpn, exc)
+        return None
+    compatible = unambiguous_mpn_candidates(mpn, [candidate, *result.results])
+    return next((c.provider_part_id for c in compatible if c.provider == "lcsc" and c.provider_part_id), None)
 
 def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False, no_easyeda: bool = False, verbose: bool = False) -> LibraryEntry:
-    
+    """Acquire cached or fresh library assets for an MPN or explicit LCSC code.
+
+    Fresh MPN selection raises SourcingError for ambiguous/incomplete reported
+    identities before downloads or asset generation. Invalid input raises ValueError.
+    Existing MPN-only cache hits retain their historical, unqualified semantics.
+    """
+    mpn_key(mpn_or_lcsc)
+
     def _vprint(msg: str):
         if verbose:
             print(msg)
@@ -66,20 +82,15 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
         except Exception as e:
             warnings.append(f"LCSC fetch failed: {e}")
     else:
-        candidates = find_part_by_mpn(mpn)
+        candidates = unambiguous_mpn_candidates(mpn, find_part_by_mpn(mpn))
         if candidates:
-            exact = [c for c in candidates if c.mpn.lower() == mpn.lower()]
-            if exact:
-                # Prefer LCSC candidate
-                lcsc_cands = [c for c in exact if c.provider == "lcsc"]
-                part = lcsc_cands[0] if lcsc_cands else exact[0]
-                mpn = part.mpn
-                manufacturer = part.manufacturer
-                package = getattr(part, "package_code", None)
-                _vprint(f"      found exact match ({mpn}, {manufacturer}) via {part.provider}")
-            else:
-                warnings.append(f"No exact match found for MPN {mpn}")
-                _vprint(f"      no exact match found for MPN {mpn}")
+            # Supplier preference applies only after identity agreement.
+            lcsc_candidates = [c for c in candidates if c.provider == "lcsc"]
+            part = lcsc_candidates[0] if lcsc_candidates else candidates[0]
+            mpn = part.mpn
+            manufacturer = part.manufacturer
+            package = part.package_code
+            _vprint(f"      found exact match ({mpn}, {manufacturer}) via {part.provider}")
         else:
             _vprint(f"      no candidates found for MPN {mpn}")
             warnings.append(f"No candidates found for MPN {mpn}")
@@ -96,7 +107,7 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
     
     # Acquire Datasheet
     _vprint("[2/6] Fetching datasheet...")
-    datasheet_path = acquire_datasheet(mpn, library_root, lcsc_code, verbose_print=lambda m: _vprint(f"      {m}"))
+    datasheet_path = acquire_datasheet(mpn, library_root, lcsc_code, verbose_print=lambda m: _vprint(f"      {m}"), expected_candidate=part)
     if not datasheet_path:
         warnings.append(f"Failed to acquire datasheet for {mpn}")
         
@@ -127,8 +138,8 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
     if not no_easyeda and lcsc_code:
         _vprint(f"[5/6] Fetching EasyEDA symbol for {lcsc_code}...")
         try:
-            from src.sourcing.easyeda import fetch_easyeda_component
             from src.kicad.easyeda_converter import convert_both
+            from src.sourcing.easyeda import fetch_easyeda_component
             comp = fetch_easyeda_component(lcsc_code)
             _vprint("      EasyEDA fetch successful")
             sym_dir = paths["symbol"].parent
@@ -211,7 +222,8 @@ def acquire_component(mpn_or_lcsc: str, library_root: Path, force: bool = False,
     _vprint(f"[6/6] Symbol acquired via {symbol_prov}, footprint via {footprint_prov}")
     
     def rel_path(p: Path | None) -> str | None:
-        if not p: return None
+        if not p:
+            return None
         try:
             return str(p.relative_to(library_root))
         except ValueError:

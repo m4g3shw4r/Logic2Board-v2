@@ -1,49 +1,61 @@
 """Pytest configuration and session-scoped baseline fixtures for test acceleration."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-import fcntl
 import os
-from pathlib import Path
 import shutil
-from typing import Any, Generator
+import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from src.emit.circuit import synthesize_circuit
-from src.emit.pcb import emit_pcb
-from src.emit.schematic import emit_schematic
-from src.propose.models import DesignSpec
-from src.verification.gates import run_all_gates
+from tests._file_lock import file_lock
+from tests._network_policy import enforce_offline
 
 
-@contextmanager
-def file_lock(lock_file: Path) -> Generator[None, None, None]:
-    """Inter-process file lock for synchronizing session fixtures across xdist workers."""
-    lock_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_file, "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+def pytest_addoption(parser):
+    """Require an explicit opt-in in addition to selecting genuinely live tests."""
+    parser.addoption("--allow-network", action="store_true", default=False,
+                     help="Allow external services only for tests marked network")
 
 
 @pytest.fixture(autouse=True)
-def per_worker_kicad_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate kicad-cli warning log file per worker process to avoid race conditions in xdist."""
+def offline_network(request, monkeypatch):
+    """Keep default tests offline, including inherited child HTTP proxy settings."""
+    if request.node.get_closest_marker("network") is not None:
+        if not request.config.getoption("--allow-network"):
+            pytest.fail("Live tests require both -m network and --allow-network", pytrace=False)
+    else:
+        enforce_offline(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def per_worker_kicad_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """Keep loaded native tests isolated without importing KiCad for unrelated tests.
+
+    Existing native consumers import KiCad at collection (directly or through
+    their engineering modules). Mark tests that defer the import native_kicad.
+    Both paths retain per-test/per-worker logs and monkeypatch restoration.
+    """
+    if request.node.get_closest_marker("native_kicad") is not None:
+        import src.kicad
+        import src.kicad.cli
+
     worker_id = os.environ.get("PYTEST_XDIST_WORKER", "0")
     log_file = tmp_path / f"kicad-cli-{worker_id}.log"
-    import src.kicad
-    import src.kicad.cli
+    for name in ("src.kicad.cli", "src.kicad"):
+        module = sys.modules.get(name)
+        if module is not None:
+            monkeypatch.setattr(module, "DEFAULT_LOG_FILE", log_file)
 
-    monkeypatch.setattr(src.kicad.cli, "DEFAULT_LOG_FILE", log_file)
-    monkeypatch.setattr(src.kicad, "DEFAULT_LOG_FILE", log_file)
 
 
 @pytest.fixture(scope="session")
 def baseline_por_circuits() -> dict[str, Any]:
     """Synthesize baseline circuits for standard topologies (buck, boost, ldo) once per session."""
+    from src.emit.circuit import synthesize_circuit
+    from src.propose.models import DesignSpec
+
     buck_spec = DesignSpec(vin_min=10.0, vin_max=14.0, vout=3.3, iout=1.0, topology="buck")
     boost_spec = DesignSpec(vin_min=3.0, vin_max=4.2, vout=5.0, iout=0.5, topology="boost")
     ldo_spec = DesignSpec(vin_min=4.5, vin_max=5.5, vout=3.3, iout=0.5, topology="ldo")
@@ -60,6 +72,9 @@ def emitted_baselines(
     baseline_por_circuits: dict[str, Any],
 ) -> dict[str, dict[str, Any]]:
     """Emit PCB and SCH files for buck, boost, and LDO once per session."""
+    from src.emit.pcb import emit_pcb
+    from src.emit.schematic import emit_schematic
+
     base_dir = tmp_path_factory.mktemp("emitted_baselines")
     res: dict[str, dict[str, Any]] = {}
     for topo, circuit in baseline_por_circuits.items():
@@ -81,6 +96,8 @@ def routed_baseline(
     emitted_baselines: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """Route buck baseline once across all xdist workers and cache routed PCB/SCH."""
+    from src.verification.gates import run_all_gates
+
     shared_dir = tmp_path_factory.getbasetemp().parent / "shared_routed_baseline"
     shared_dir.mkdir(parents=True, exist_ok=True)
     shared_pcb = shared_dir / "buck_routed.kicad_pcb"

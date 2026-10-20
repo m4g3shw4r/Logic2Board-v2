@@ -2,9 +2,9 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
-from unittest.mock import patch
 
 
 def run_l2b(*args):
@@ -21,6 +21,7 @@ def test_cli_info():
     assert res.returncode == 0
     assert "KiCad Version" in res.stdout
 
+@pytest.mark.retrieval
 def test_cli_lookup():
     if not Path("data/knowledge.db").exists():
         pytest.skip("No knowledge.db")
@@ -28,6 +29,7 @@ def test_cli_lookup():
     assert res.returncode == 0
     assert "score" in res.stdout
 
+@pytest.mark.retrieval
 def test_cli_lookup_json():
     if not Path("data/knowledge.db").exists():
         pytest.skip("No knowledge.db")
@@ -37,6 +39,7 @@ def test_cli_lookup_json():
     data = json.loads(res.stdout)
     assert isinstance(data, list)
 
+@pytest.mark.network
 @pytest.mark.skipif(not os.getenv("MOUSER_API_KEY") and not os.getenv("LCSC_TESTS_ENABLED"), reason="No API keys")
 def test_cli_source_json():
     res = run_l2b("source", "LM317", "--limit", "3", "--json")
@@ -45,6 +48,7 @@ def test_cli_source_json():
     data = json.loads(res.stdout)
     assert isinstance(data, list)
     
+@pytest.mark.network
 @pytest.mark.skipif(not os.getenv("LCSC_TESTS_ENABLED") and not os.getenv("EASYEDA_TESTS_ENABLED"), reason="Network tests disabled")
 def test_cli_convert(tmp_path):
     # Depending on network, might fail. Let's make it robust if possible, but skip if not enabled.
@@ -108,6 +112,7 @@ def test_cli_bom_strict_missing_exit_code_2():
 @patch("src.library.acquire.acquire_component")
 def test_cli_lib_acquire(mock_acquire, tmp_path):
     import sys
+
     from src.library.manager import LibraryEntry
     mock_acquire.return_value = LibraryEntry(
         mpn="TEST1",
@@ -131,6 +136,7 @@ def test_cli_lib_verify(tmp_path):
     res = run_l2b("lib-verify", "--library-root", str(tmp_path))
     assert res.returncode == 0
 
+@pytest.mark.network
 def test_cli_propose(tmp_path):
     res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--format", "json")
     assert res.returncode == 0
@@ -139,16 +145,19 @@ def test_cli_propose(tmp_path):
     assert len(data) > 0
     assert "topology" in data[0]
 
+@pytest.mark.network
 def test_cli_propose_no_simulate():
     res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--no-simulate")
     assert res.returncode == 0
 
+@pytest.mark.network
 def test_cli_propose_pareto_top():
     res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--pareto-top", "1", "--format", "json")
     import json
     data = json.loads(res.stdout)
     assert len(data) == 1
 
+@pytest.mark.network
 def test_cli_propose_constrain():
     res = run_l2b("propose", "--vin", "5", "--vout", "3.3", "--iout", "0.5", "--constrain", "jlcpcb_basic_only=true", "--format", "json")
     assert res.returncode == 0

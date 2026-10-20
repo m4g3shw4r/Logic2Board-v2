@@ -2,7 +2,11 @@
 
 import json
 from pathlib import Path
+
 import pytest
+
+from src.fabs.checker import extract_board_stats, validate_board_against_fab
+from src.fabs.compare import compare_fabs
 from src.fabs.db import (
     get_fabs_dir,
     list_fabs,
@@ -11,11 +15,8 @@ from src.fabs.db import (
     normalize_fab_name,
 )
 from src.fabs.models import FabCapabilities, FabCheckResult
-from src.fabs.checker import extract_board_stats, validate_board_against_fab
-from src.fabs.compare import compare_fabs
-from src.propose.models import DesignSpec, DesignProposal, SpecInfeasibleError
 from src.propose.engine import propose_designs
-
+from src.propose.models import DesignProposal, DesignSpec, SpecInfeasibleError
 
 SONDE_PCB_PATH = Path("tests/fixtures/kicad/demos/sonde_xilinx.kicad_pcb")
 
@@ -122,6 +123,7 @@ def test_compare_fabs_sonde_board():
     assert "Aisler" in fab_names
 
 
+@pytest.mark.network
 def test_propose_designs_with_fab():
     spec = DesignSpec(vin_min=4.5, vin_max=5.5, vout=3.3, iout=0.5, topology="ldo")
     res = propose_designs(
@@ -143,6 +145,7 @@ def test_propose_designs_with_fab():
         assert len(p.fab_violations) == 0
 
 
+@pytest.mark.network
 def test_propose_designs_budget_constraint_infeasible():
     spec = DesignSpec(vin_min=4.5, vin_max=5.5, vout=3.3, iout=0.5, topology="ldo")
     with pytest.raises(SpecInfeasibleError):
@@ -157,6 +160,7 @@ def test_propose_designs_budget_constraint_infeasible():
         )
 
 
+@pytest.mark.network
 def test_propose_designs_lead_days_constraint_infeasible():
     spec = DesignSpec(vin_min=4.5, vin_max=5.5, vout=3.3, iout=0.5, topology="ldo")
     with pytest.raises(SpecInfeasibleError):
@@ -171,6 +175,7 @@ def test_propose_designs_lead_days_constraint_infeasible():
         )
 
 
+@pytest.mark.network
 def test_propose_with_custom_board_size():
     spec = DesignSpec(vin_min=4.5, vin_max=5.5, vout=3.3, iout=0.5, topology="ldo")
     res = propose_designs(
@@ -190,9 +195,10 @@ def test_propose_with_custom_board_size():
 
 
 def test_cli_subparsers_available(capsys):
-    from src.cli.main import main
     import sys
     from unittest.mock import patch
+
+    from src.cli.main import main
 
     with patch.object(sys, "argv", ["l2b", "fabs"]):
         main()
@@ -202,9 +208,10 @@ def test_cli_subparsers_available(capsys):
 
 
 def test_cli_fab_show(capsys):
-    from src.cli.main import main
     import sys
     from unittest.mock import patch
+
+    from src.cli.main import main
 
     with patch.object(sys, "argv", ["l2b", "fab-show", "jlcpcb"]):
         main()
@@ -215,9 +222,10 @@ def test_cli_fab_show(capsys):
 
 
 def test_cli_fab_check(capsys):
-    from src.cli.main import main
     import sys
     from unittest.mock import patch
+
+    from src.cli.main import main
 
     with patch.object(sys, "argv", ["l2b", "fab-check", str(SONDE_PCB_PATH), "--fab", "jlcpcb"]):
         try:
@@ -229,9 +237,10 @@ def test_cli_fab_check(capsys):
 
 
 def test_cli_fab_compare(capsys):
-    from src.cli.main import main
     import sys
     from unittest.mock import patch
+
+    from src.cli.main import main
 
     with patch.object(sys, "argv", ["l2b", "fab-compare", str(SONDE_PCB_PATH)]):
         main()

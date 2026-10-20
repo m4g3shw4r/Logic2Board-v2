@@ -7,6 +7,8 @@ verifies symbol/footprint JSON structures, and checks caching and fixture integr
 import time
 from pathlib import Path
 
+import pytest
+
 from src.core.transactions import sha256_bytes
 from src.sourcing.cache import SourcingCache
 from src.sourcing.easyeda import fetch_easyeda_component
@@ -27,6 +29,7 @@ def get_fixtures_hash_snapshot() -> dict[str, str]:
     return hashes
 
 
+@pytest.mark.network
 def test_easyeda_fetch_component_live(tmp_path: Path):
     """Live test: fetch EasyEDA component for C25804 and verify symbol and footprint JSON."""
     cache = SourcingCache(db_path=tmp_path / "easyeda.db")
@@ -45,6 +48,7 @@ def test_easyeda_fetch_component_live(tmp_path: Path):
     assert comp.raw_response.get("success") is True or comp.raw_response.get("code") == 0
 
 
+@pytest.mark.network
 def test_easyeda_caching_avoids_network(tmp_path: Path):
     """Verify second call to fetch_easyeda_component returns cached data without network."""
     cache = SourcingCache(db_path=tmp_path / "easyeda_cache.db")

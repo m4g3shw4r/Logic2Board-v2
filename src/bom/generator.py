@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from pydantic import BaseModel, Field
 
-from src.kicad.reader import read_file, children, atoms
+from src.kicad.reader import atoms, children, read_file
 from src.kicad.sexpr import parse_sexpression
 from src.sourcing.aggregator import find_part_by_mpn, search_all, select_best_part
-from src.sourcing.types import PartSearchQuery, PartCandidate
-import re
+from src.sourcing.base import SourcingError
+from src.sourcing.identity import unambiguous_mpn_candidates
+from src.sourcing.types import PartCandidate, PartSearchQuery
 
 logger = logging.getLogger(__name__)
 
@@ -182,8 +183,8 @@ def generate_bom(
         candidate: PartCandidate | None = None
         
         if cache_only:
-            from src.sourcing.cache import get_default_cache
             from src.sourcing.aggregator import get_default_aggregator
+            from src.sourcing.cache import get_default_cache
             aggregator = get_default_aggregator()
             for provider in aggregator.get_configured_providers().values():
                 provider.cache = get_default_cache()
@@ -191,7 +192,11 @@ def generate_bom(
                 
         if mpn:
             candidates = find_part_by_mpn(mpn)
-            exact_matches = [c for c in candidates if c.mpn.lower() == mpn.lower()]
+            try:
+                exact_matches = unambiguous_mpn_candidates(mpn, candidates)
+            except SourcingError as exc:
+                exact_matches = []
+                notes.append(str(exc))
             if exact_matches:
                 if prefer_jlcpcb:
                     basic = [c for c in exact_matches if c.is_jlcpcb_basic]
@@ -205,16 +210,11 @@ def generate_bom(
                     else:
                         candidate = exact_matches[0]
             else:
-                # No exact match, fallback to value+package
-                if val and package:
-                    query = PartSearchQuery(keywords=f"{val} {package}", max_results=20)
-                    candidate = select_best_part(query, prefer_jlcpcb_basic=prefer_jlcpcb)
-                    notes.append(f"No exact MPN match for {mpn}; used closest value+package result")
+                notes.append(f"No exact MPN match for {mpn} could be selected; requested identity remains unresolved.")
 
         elif lcsc_code:
-            from src.sourcing.lcsc import LcscClient
             from src.sourcing.cache import get_default_cache
-            from src.sourcing.base import SourcingError
+            from src.sourcing.lcsc import LcscClient
             client = LcscClient(cache=get_default_cache() if cache_only else None)
             if cache_only:
                 client.http_client = None
@@ -237,6 +237,7 @@ def generate_bom(
                 refs=refs,
                 value=val,
                 package=package,
+                mpn=mpn,
                 notes=notes
             ))
             continue
