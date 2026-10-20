@@ -1,4 +1,8 @@
-"""High-level conversion workflows with structured loss reporting."""
+"""Conversion workflows for unqualified engineering inspection.
+
+Raw conversion success means only that the operation completed. It does not qualify
+the design or manufacturing output for fabrication or grant release approval.
+"""
 from __future__ import annotations
 
 import json
@@ -8,11 +12,13 @@ from pathlib import Path
 
 import yaml
 
+from src.core.release_policy import FabricationReleaseUnavailable, refuse_fabrication_release
+
 from .kicad_cli import (
     KicadCliError,
-    import_pcb,
     export_pcb,
     export_sch,
+    import_pcb,
 )
 
 
@@ -192,7 +198,24 @@ def _step(
 
 
 def fab_package(board_file: Path, output_dir: Path) -> ConversionResult:
-    """Standard fab deliverables: gerbers, drill, position, IPC-2581."""
+    """Return a failed result without resolving paths, exporting, or writing reports.
+
+    The original board_file and output_dir are retained in the result. The shared
+    release refusal is its only error, and no conversion steps run.
+    """
+    try:
+        refuse_fabrication_release()
+    except FabricationReleaseUnavailable as error:
+        return ConversionResult(
+            operation="fab_package",
+            source=board_file,
+            output_dir=output_dir,
+            errors=[str(error)],
+        )
+
+
+def _render_unqualified_fab_package(board_file: Path, output_dir: Path) -> ConversionResult:
+    """Render legacy exports for internal tests; these outputs do not grant release approval."""
     start = time.time()
     board_file = Path(board_file).resolve()
     output_dir = Path(output_dir).resolve()

@@ -22,7 +22,9 @@ from .pipeline import (
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="l2b-convert",
-        description="Convert between EDA formats via KiCad's native importers and exporters.",
+        description=("Convert between EDA formats via KiCad's native importers and exporters. "
+                     "Raw success means conversion completed; outputs are not fabrication-qualified "
+                     "and no raw command grants release approval."),
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -35,7 +37,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="Override output filename (default: <input-stem>.kicad_pcb)")
     pi.add_argument("-q", "--quiet", action="store_true")
 
-    pf = sub.add_parser("fab", help="Export fab package: gerbers, drill, pos, ipc2581")
+    pf = sub.add_parser(
+        "fab", help="Unavailable pending final-artifact qualification",
+        description="Fabrication packaging is unavailable pending final-artifact qualification. Use raw conversions for unqualified inspection.",
+    )
     pf.add_argument("input", type=Path, help=".kicad_pcb file")
     pf.add_argument("-o", "--output-dir", type=Path, required=True)
     pf.add_argument("-q", "--quiet", action="store_true")
@@ -97,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown command: {args.cmd}", file=sys.stderr)
         return 2
 
+    if args.cmd == "fab" and not result.ok:
+        for error in result.errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1
     if not args.quiet:
         print(result.summary())
     return 0 if result.ok else 1

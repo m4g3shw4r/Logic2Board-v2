@@ -1,15 +1,19 @@
-"""Test for Phase 27J Task 6 (S7, S8): Physical simulation perturbations and Fab Gerber re-import."""
+"""Test for Phase 27J Task 6 (S7, S8): Physical simulation perturbations and Fab Gerber re-import.
+
+Private renderer calls exercise unqualified output behavior, not release approval.
+"""
 import math
-from pathlib import Path
 import re
+from pathlib import Path
+
 import pytest
 
-from src.verification.gates import DEMO_SPECS_20
 from src.emit.circuit import synthesize_circuit
 from src.emit.pcb import emit_pcb
+from src.emit.release import _render_unqualified_fab_bundle, validate_gerber_reimport
 from src.emit.schematic import emit_schematic
-from src.emit.release import package_fab_release, validate_gerber_reimport
-from src.propose.simulate import simulate_emitted_schematic, check_ngspice_available
+from src.propose.simulate import check_ngspice_available, simulate_emitted_schematic
+from src.verification.gates import DEMO_SPECS_20
 
 
 def test_spice_physical_perturbations(tmp_path: Path):
@@ -101,7 +105,7 @@ def test_fab_reimport_and_mirror_mutant_fails(tmp_path: Path):
     emit_schematic(c, sch_p)
 
     out_dir = tmp_path / "fab_rel"
-    bundle = package_fab_release(pcb_p, out_dir, circuit=c)
+    bundle = _render_unqualified_fab_bundle(pcb_p, out_dir, circuit=c)
 
     # 1. Unmutated re-import check
     assert bundle.fab_reimport_passed is True
@@ -113,11 +117,11 @@ def test_fab_reimport_and_mirror_mutant_fails(tmp_path: Path):
     print("\n" + "=" * 90)
     print("PHASE 27J TASK 6 (S8) FAB GERBER RE-IMPORT VERIFICATION")
     print("=" * 90)
-    print(f"Shipped Gerber ZIP: {bundle.gerber_zip_path.name}")
+    print(f"Unqualified Gerber ZIP: {bundle.gerber_zip_path.name}")
     print(f"Total Pads Matched: {details['pads_matched']}/{details['pads_total']} (100%)")
     print(f"Drill Counts: Gerber={details['drill_count_gerber']} vs PCB={details['drill_count_pcb']}")
     print(f"B.Cu Copper Presence: Gerber={details['bcu_present_gerber']} vs PCB={details['bcu_present_pcb']}")
-    print(f"Unmutated Re-import Status: PASS")
+    print("Unmutated Re-import Status: PASS")
 
     # 2. Mirror-mutant check (convention: y_gerber = +y_pcb instead of -y_pcb)
     mutant_ok, mutant_msg, mutant_details = validate_gerber_reimport(

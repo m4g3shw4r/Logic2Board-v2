@@ -13,9 +13,9 @@ Verifies:
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -155,31 +155,10 @@ def test_bench_correlation_fails_fsw_mismatch(emitted_buck_board: tuple[Path, Pa
     assert result["gates"]["fsw_correlation_gate"] is False
 
 
-def test_cli_bringup_protocol_and_correlation_end_to_end(tmp_path: Path):
-    """Exercises l2b build -> l2b bringup <pcb> (protocol) -> l2b bringup <pcb> --vout ... (exit code 0)."""
-    build_dir = tmp_path / "cli_buck_build"
-    # 1. Build turnkey release
-    proc_build = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "src.cli.main",
-            "build",
-            "12V to 3.3V 1A buck converter for JLCPCB",
-            "-o",
-            str(build_dir),
-            "--author",
-            "M4",
-            "--name",
-            "cli_test_buck",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert proc_build.returncode == 0, f"l2b build failed: {proc_build.stderr}"
-
-    pcb_path = build_dir / "cli_test_buck.kicad_pcb"
-    assert pcb_path.is_file(), "Built PCB file not found"
+def test_cli_bringup_protocol_and_correlation_from_draft(emitted_buck_board: tuple[Path, Path]):
+    """Exercise both bring-up CLI modes using an unqualified draft board."""
+    pcb_path, _ = emitted_buck_board
+    assert pcb_path.is_file(), "Draft PCB file not found"
 
     # 2. Protocol generation mode
     proc_protocol = subprocess.run(
@@ -192,9 +171,10 @@ def test_cli_bringup_protocol_and_correlation_end_to_end(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
+        timeout=30,
     )
     assert proc_protocol.returncode == 0, f"bringup protocol failed: {proc_protocol.stderr}"
-    protocol_md = build_dir / "cli_test_buck_BRINGUP_PROTOCOL.md"
+    protocol_md = pcb_path.with_name(f"{pcb_path.stem}_BRINGUP_PROTOCOL.md")
     assert protocol_md.is_file(), "Bringup protocol markdown not generated"
 
     # 3. Correlation evaluation mode
@@ -217,6 +197,7 @@ def test_cli_bringup_protocol_and_correlation_end_to_end(tmp_path: Path):
         ],
         capture_output=True,
         text=True,
+        timeout=30,
     )
     assert proc_corr.returncode == 0, f"bringup correlation failed: {proc_corr.stderr}"
     data = json.loads(proc_corr.stdout)

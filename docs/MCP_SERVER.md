@@ -82,7 +82,7 @@ The MCP server exposes 15 dedicated tools organized into functional domains:
 | Tool | Signature | Description |
 | :--- | :--- | :--- |
 | `search_components` | `(keywords: str, max_results: int = 10, min_stock: int = 0) -> dict` | Multi-distributor search across LCSC, Digi-Key, Mouser, and Octopart. |
-| `find_part_by_mpn` | `(mpn: str) -> list[dict]` | Exact MPN lookup with deduplication and sorting by stock descending. |
+| `find_part_by_mpn` | `(mpn: str) -> list[dict]` | Exact MPN lookup preserving separate supplier offers, sorted by stock descending. See [comparison and selection rules](exact-mpn-lookup.md). |
 | `fetch_and_convert_part` | `(lcsc_code: str, output_dir: str) -> dict` | Fetches EasyEDA component and generates native KiCad `.kicad_sym` and `.kicad_mod`. |
 
 ### KiCad File Operations

@@ -1,12 +1,16 @@
-"""Phase 27J Task 2 (S2): LCSC provenance validation and release bundle checklist."""
+"""Phase 27J Task 2 (S2): LCSC provenance validation and release bundle checklist.
+
+Private renderer calls exercise unqualified output behavior, not release approval.
+"""
 import csv
 from pathlib import Path
+
 import pytest
 import yaml
 
 from src.emit.circuit import ComponentInstance, PinConnection, SynthesizedCircuit
 from src.emit.pcb import emit_pcb
-from src.emit.release import load_verified_lcsc_table, package_fab_release
+from src.emit.release import _render_unqualified_fab_bundle, load_verified_lcsc_table
 from src.kicad.reader import read_file
 
 
@@ -71,7 +75,7 @@ def test_bom_lcsc_codes_present_in_verified_yaml(tmp_path: Path, clean_synthesiz
     emit_pcb(clean_synthesized_circuit, pcb_path)
     board = read_file(pcb_path)
 
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=pcb_path,
         output_dir=tmp_path / "release",
         include_lcsc=True,
@@ -115,7 +119,7 @@ def test_unknown_part_yields_unverified_and_checklist_failure(tmp_path: Path, cl
     emit_pcb(clean_synthesized_circuit, pcb_path)
     board = read_file(pcb_path)
 
-    bundle = package_fab_release(
+    bundle = _render_unqualified_fab_bundle(
         pcb_path=pcb_path,
         output_dir=tmp_path / "release_unknown",
         include_lcsc=True,

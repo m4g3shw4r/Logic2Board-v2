@@ -20,10 +20,13 @@ os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 # Silence HTTPX/transformers warnings to stderr
 import warnings
 
+from src.bom.generator import generate_bom
+from src.core.release_policy import refuse_fabrication_release
 from src.core.transactions import path_policy
 from src.kicad.cli import export_schematic_netlist, run_pcb_drc, run_schematic_erc
 from src.kicad.reader import read_file
 from src.knowledge.search import list_books, search
+from src.models.ir import Circuit
 from src.routing.freerouting import FreeroutingOptions, discover_freerouting_jar
 from src.routing.specctra import roundtrip_routing
 from src.routing.trace_geometry import (
@@ -35,11 +38,10 @@ from src.routing.trace_geometry import (
 from src.sourcing.aggregator import PartAggregator
 from src.sourcing.aggregator import fetch_and_convert_part as fetch_convert_engine
 from src.sourcing.base import SourcingError
+from src.sourcing.identity import mpn_key
 from src.sourcing.types import PartSearchQuery
 from src.verification.geometry import validate_outline as validate_outline_engine
 from src.verification.reconcile import reconcile as reconcile_engine
-from src.bom.generator import generate_bom
-from src.models.ir import Circuit
 
 warnings.filterwarnings("ignore")
 logging.getLogger("httpx").setLevel(logging.ERROR)
@@ -137,8 +139,9 @@ def cmd_books(args):
         print(f"{title:<40} | {author:<20} | {pages:<5} | {chunks:<6} | {date}")
 
 def cmd_source(args):
-    aggregator = PartAggregator()
     keywords = args.keywords
+    mpn_key(keywords)
+    aggregator = PartAggregator()
     is_mpn = " " not in keywords and any(c.isdigit() for c in keywords)
     
     if is_mpn and not args.provider:
@@ -161,7 +164,7 @@ def cmd_source(args):
                 price_breaks = getattr(c, "price_breaks", [])
                 price_str = f"from ${price_breaks[0].unit_price_usd:.3f}" if price_breaks else "-"
                 pack = getattr(c, "package_code", None) or "-"
-                print(f"{prefix}{c.mpn:<20} | Stock: {c.stock:<8} | Pkg: {pack:<12} | {price_str}")
+                print(f"{prefix}{c.mpn:<20} | Mfr: {c.manufacturer} | ID: {c.provider_part_id} | Stock: {c.stock:<8} | Pkg: {pack:<12} | Pins: {c.package_pin_count} | {price_str}")
         return
 
     query = PartSearchQuery(
@@ -693,8 +696,8 @@ def cmd_lib_search(args):
         print(f"{e.mpn} ({e.manufacturer}) - {e.package}")
 
 def cmd_lib_verify(args):
-    from src.library.manager import LibraryIndex
     from src.kicad.reader import read_file
+    from src.library.manager import LibraryIndex
     root = _get_library_root(args)
     idx = LibraryIndex(root / "index.db")
     all_ok = True
@@ -723,8 +726,9 @@ def cmd_lib_remove(args):
         print(f"Not found: {args.mpn}")
 
 def cmd_lib_export(args):
-    from src.library.manager import LibraryIndex
     import shutil
+
+    from src.library.manager import LibraryIndex
     root = _get_library_root(args)
     idx = LibraryIndex(root / "index.db")
     e = idx.get(args.mpn)
@@ -733,9 +737,12 @@ def cmd_lib_export(args):
         sys.exit(1)
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    if e.symbol_path: shutil.copy(root / e.symbol_path, out)
-    if e.footprint_path: shutil.copy(root / e.footprint_path, out)
-    if e.datasheet_path: shutil.copy(root / e.datasheet_path, out)
+    if e.symbol_path:
+        shutil.copy(root / e.symbol_path, out)
+    if e.footprint_path:
+        shutil.copy(root / e.footprint_path, out)
+    if e.datasheet_path:
+        shutil.copy(root / e.datasheet_path, out)
     print(f"Exported {args.mpn} to {out}")
 
 def cmd_lib_rebuild_index(args):
@@ -912,10 +919,11 @@ def cmd_kb_info(args):
 
 
 def cmd_propose(args):
-    from src.propose.models import DesignSpec
-    from src.propose.engine import propose_designs, SpecAmbiguousError
-    from src.propose.iterate import SpecInfeasibleError
     import sys
+
+    from src.propose.engine import SpecAmbiguousError, propose_designs
+    from src.propose.iterate import SpecInfeasibleError
+    from src.propose.models import DesignSpec
     
     spec = DesignSpec(
         vin_min=args.vin_min or args.vin,
@@ -1022,7 +1030,7 @@ def cmd_fabs(args):
     print("KNOWN PCB MANUFACTURERS:")
     for name in fab_names:
         fab = load_fab(name)
-        layers_str = ", ".join(str(l) for l in fab.layers)
+        layers_str = ", ".join(str(layer) for layer in fab.layers)
         assm = "yes" if fab.assembly.supported else "no"
         print(f"- {fab.name:<18} (id: {name:<10}) | Layers: [{layers_str}] | Assembly: {assm} | Turnaround: {fab.lead_time.base_days}d")
 
@@ -1116,7 +1124,6 @@ def cmd_fab_compare(args):
 
 def cmd_review(args):
     """Run deterministic board reviewer against a KiCad PCB layout."""
-    from pathlib import Path
     from src.reviewer.kicad_adapter import board_from_kicad
     from src.reviewer.report import generate_review_report
 
@@ -1259,117 +1266,13 @@ def cmd_por(args):
 
 
 def cmd_build(args):
-    import yaml
-    from src.emit.intent import parse_text_to_por
-    from src.emit.por import build_from_por_file, SystemPOR
-    from src.emit.release import package_fab_release
-
-    out_dir = Path(args.output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    spec_or_por = getattr(args, "spec_or_por", None)
-    board_size = None
-    if getattr(args, "board_size", None):
-        parts = args.board_size.lower().replace("mm", "").split("x")
-        if len(parts) == 2:
-            board_size = (float(parts[0]), float(parts[1]))
-
-    por: SystemPOR | None = None
-
-    if spec_or_por:
-        p_path = Path(spec_or_por)
-        if p_path.is_file() and p_path.suffix.lower() in [".yaml", ".yml", ".json"]:
-            data = yaml.safe_load(p_path.read_text())
-            por = SystemPOR.model_validate(data)
-            if getattr(args, "name", None):
-                por.project_name = args.name
-            if getattr(args, "author", None):
-                por.author = args.author
-            if getattr(args, "fab", None):
-                por.target_fab = args.fab
-            if board_size:
-                por.board_size_mm = board_size
-        else:
-            por = parse_text_to_por(
-                text=spec_or_por,
-                project_name=getattr(args, "name", None) or "system_board",
-                author=getattr(args, "author", "L2B") or "L2B",
-                target_fab=getattr(args, "fab", None),
-                board_size_mm=board_size,
-            )
-    else:
-        vin = getattr(args, "vin", None) or 12.0
-        vout = getattr(args, "vout", None) or 3.3
-        iout = getattr(args, "iout", None) or 1.0
-        txt = f"{vin}V to {vout}V {iout}A {getattr(args, 'name', None) or 'system_board'}"
-        por = parse_text_to_por(
-            text=txt,
-            project_name=getattr(args, "name", None) or "system_board",
-            author=getattr(args, "author", "L2B") or "L2B",
-            target_fab=getattr(args, "fab", None),
-            board_size_mm=board_size,
-        )
-
-    # Save POR YAML in output dir
-    por_path = out_dir / f"{por.project_name}_por.yaml"
-    por_path.write_text(yaml.safe_dump(por.model_dump(mode="json"), sort_keys=False))
-
-    # Build schematic & PCB + 4-gate verification
-    res = build_from_por_file(por_path, out_dir)
-
-    # Package Bogatin Ch. 24 Fab Release Bundle
-    bundle = package_fab_release(
-        pcb_path=res.pcb_path,
-        output_dir=out_dir,
-        author=por.author,
-        project_name=por.project_name,
-    )
-
-    if getattr(args, "json", False):
-        summary = {
-            "name": res.name,
-            "release_name": res.release_name,
-            "por_path": str(por_path),
-            "schematic_path": str(res.schematic_path),
-            "pcb_path": str(res.pcb_path),
-            "gerber_zip": str(bundle.gerber_zip_path),
-            "bom_csv": str(bundle.bom_csv_path),
-            "pnp_csv": str(bundle.pnp_csv_path),
-            "verification": res.verification,
-            "release_checklist": {
-                "passed": bundle.checklist_passed,
-                "items": bundle.checklist_items,
-            },
-        }
-        print(json.dumps(summary, indent=2))
-        return
-
-    print("=" * 60)
-    print(f"L2B TURNKEY TEXT-TO-GERBER BUILD: {res.name}")
-    print(f"Release Name:     {res.release_name}")
-    print("=" * 60)
-    print(f"Output Directory: {out_dir.resolve()}")
-    print(f"POR Plan:         {por_path}")
-    print(f"Schematic:        {res.schematic_path}")
-    print(f"PCB Layout:       {res.pcb_path}")
-    print(f"Gerber ZIP:       {bundle.gerber_zip_path.name} ({bundle.gerber_zip_path.stat().st_size} bytes)")
-    print(f"BOM CSV:          {bundle.bom_csv_path.name}")
-    print(f"PnP CSV:          {bundle.pnp_csv_path.name}")
-    print("-" * 60)
-    print("5-GATE CDR & RELEASE VERIFICATION:")
-    v = res.verification
-    print(f"  - Outline:           [{v['outline']['status'].upper()}] (valid: {v['outline']['valid']})")
-    print(f"  - Reconcile:         [{v['reconcile']['status'].upper()}] ({v['reconcile']['matches']} matched, {v['reconcile']['errors']} errors)")
-    print(f"  - Fab Check:         [{('PASS' if v['fab_check']['passed'] else 'FAIL')}] {v['fab_check']['fab'].upper()} (${v['fab_check']['cost_usd']:.2f}, {v['fab_check']['lead_time_days']:.1f} days, {v['fab_check']['violations']} violations)")
-    print(f"  - Review:            [{v['review']['status']}] ({v['review']['passed']} passed, {v['review']['failed']} failed, {v['review']['unknown']} unknown)")
-    checklist_status = "PASS" if bundle.checklist_passed else "FAIL"
-    passed_items = sum(1 for passed in bundle.checklist_items.values() if passed)
-    print(f"  - Release Checklist: [{checklist_status}] ({passed_items}/{len(bundle.checklist_items)} Bogatin Ch. 24 rules passed)")
-    print("=" * 60)
+    """Refuse the release build before parsing or generating draft artifacts."""
+    refuse_fabrication_release()
 
 
 def cmd_plan(args):
     import yaml
+
     from src.emit.intent import parse_text_to_por
     from src.emit.por import validate_system_por
 
@@ -1498,8 +1401,8 @@ def cmd_check(args):
             }
 
     if only in ["all", "fab"]:
-        from src.fabs.db import load_fab
         from src.fabs.checker import validate_board_against_fab
+        from src.fabs.db import load_fab
 
         target_fab = getattr(args, "fab", "jlcpcb")
         fab_profile = load_fab(target_fab)
@@ -1541,53 +1444,8 @@ def cmd_check(args):
 
 
 def cmd_release(args):
-    from src.emit.release import package_fab_release
-
-    pcb_path = Path(args.board)
-    if not pcb_path.exists():
-        print(f"Error: PCB file not found at {pcb_path}", file=sys.stderr)
-        sys.exit(1)
-
-    out_dir = Path(args.output_dir)
-    bundle = package_fab_release(
-        pcb_path=pcb_path,
-        output_dir=out_dir,
-        author=getattr(args, "author", "L2B") or "L2B",
-        project_name=getattr(args, "name", None),
-    )
-
-    if getattr(args, "json", False):
-        summary = {
-            "project_name": bundle.project_name,
-            "author": bundle.author,
-            "date_code": bundle.date_code,
-            "gerber_zip": str(bundle.gerber_zip_path),
-            "bom_csv": str(bundle.bom_csv_path),
-            "pnp_csv": str(bundle.pnp_csv_path),
-            "gerber_files": bundle.gerber_files,
-            "checklist": {
-                "passed": bundle.checklist_passed,
-                "items": bundle.checklist_items,
-            },
-        }
-        print(json.dumps(summary, indent=2))
-        return
-
-    print("=" * 60)
-    print(f"TURNKEY FAB RELEASE DELIVERABLES: {bundle.project_name}")
-    print("=" * 60)
-    print(f"Gerber & Drill ZIP: {bundle.gerber_zip_path.name} ({bundle.gerber_zip_path.stat().st_size} bytes)")
-    print(f"BOM CSV:            {bundle.bom_csv_path.name}")
-    print(f"PnP Centroid CSV:   {bundle.pnp_csv_path.name}")
-    print(f"Gerber Layers:      {', '.join(bundle.gerber_files)}")
-    print("-" * 60)
-    st = "PASS" if bundle.checklist_passed else "FAIL"
-    passed_items = sum(1 for p in bundle.checklist_items.values() if p)
-    print(f"BOGATIN CH. 24 RELEASE CHECKLIST: [{st}] ({passed_items}/{len(bundle.checklist_items)} passed)")
-    for rule, passed in bundle.checklist_items.items():
-        mark = "✓" if passed else "✗"
-        print(f"  [{mark}] {rule}")
-    print("=" * 60)
+    """Refuse fabrication release before inspecting inputs or changing outputs."""
+    refuse_fabrication_release()
 
 
 def cmd_bringup(args):
@@ -1854,10 +1712,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Core Streamlined Workflow:
-  l2b build      Turnkey text/POR-to-Gerber release pipeline (Schematic + PCB + 4 Gates + Gerbers)
+  l2b build      Unavailable pending final-artifact qualification; refuses before generation
   l2b plan       Compile, validate, and budget multi-block system architectures (POR)
   l2b check      Unified 4-gate verification scorecard (outline, reconcile, fab, review)
-  l2b release    Package Bogatin Ch. 24 Gerber ZIP, BOM CSV, and PnP centroid CSV
+  l2b release    Unavailable pending final-artifact qualification
   l2b bringup    Bench bring-up checklist protocol and SPICE-to-hardware correlation
   l2b lib        Component library management (acquire, list, search, show, export)
   l2b kb         Literature knowledge base queries and updates
@@ -1870,7 +1728,10 @@ Core Streamlined Workflow:
     # Streamlined 8 Core Commands
     # -------------------------------------------------------------------------
     # build
-    p_build = subparsers.add_parser("build", help="Turnkey single-command build (Text/POR -> Schematic -> PCB -> 4-Gate Verify -> Gerber/BOM/PnP Release)")
+    p_build = subparsers.add_parser(
+        "build", help="Unavailable pending final-artifact qualification",
+        description="Release builds are unavailable pending final-artifact qualification. Use separate draft design commands for inspection.",
+    )
     p_build.add_argument("spec_or_por", nargs="?", default=None, help="Text specification or path to por.yaml")
     p_build.add_argument("-o", "--output-dir", required=True, help="Output directory")
     p_build.add_argument("--vin", type=float, default=None, help="Input voltage (V)")
@@ -1908,7 +1769,10 @@ Core Streamlined Workflow:
     p_check.set_defaults(func=cmd_check)
 
     # release
-    p_release = subparsers.add_parser("release", help="Package Bogatin Ch. 24 Gerber ZIP, BOM CSV, and PnP CSV")
+    p_release = subparsers.add_parser(
+        "release", help="Unavailable pending final-artifact qualification",
+        description="Fabrication packaging is unavailable pending final-artifact qualification. Drafts and raw conversions do not grant release approval.",
+    )
     p_release.add_argument("board", help="KiCad PCB file path")
     p_release.add_argument("-o", "--output-dir", required=True, help="Output directory")
     p_release.add_argument("--author", default="L2B", help="Author tag")
