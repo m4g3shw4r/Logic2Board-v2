@@ -47,3 +47,6 @@ local/dev-verify/
 
 # Generated native DRC reports
 *-drc.rpt
+
+# Private Pilot 1 manufacturer corpus and frozen annotations
+local/pilot1*/
