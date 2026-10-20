@@ -1,12 +1,26 @@
-import httpx
 import logging
 from pathlib import Path
-from src.sourcing.lcsc import LcscClient
-from src.sourcing.aggregator import find_part_by_mpn
-
 from typing import Callable
 
-def acquire_datasheet(mpn: str, library_root: Path, lcsc_code: str | None = None, verbose_print: Callable[[str], None] = lambda x: None) -> Path | None:
+import httpx
+
+from src.sourcing.aggregator import find_part_by_mpn
+from src.sourcing.base import SourcingError
+from src.sourcing.identity import exact_mpn_candidates, mpn_key, unambiguous_mpn_candidates
+from src.sourcing.lcsc import LcscClient
+from src.sourcing.types import PartCandidate
+
+
+def acquire_datasheet(mpn: str, library_root: Path, lcsc_code: str | None = None, verbose_print: Callable[[str], None] = lambda x: None, *, expected_candidate: PartCandidate | None = None) -> Path | None:
+    """Return a local document or download from compatible exact catalog offers.
+
+    Existing files are preserved without verification. Fresh conflicting/incomplete
+    identities return None before HTTP, or raise SourcingError when an acquisition
+    supplies expected_candidate. expected_candidate constrains a fresh lookup
+    to the acquisition caller's selected identity. Invalid MPNs raise ValueError.
+    This does not verify document revision, applicability, or component qualification.
+    """
+    mpn_key(mpn)
     safe_mpn = mpn.replace("/", "_").replace("\\", "_").replace(":", "_").replace(" ", "_")
     out_dir = library_root / "datasheets"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -15,21 +29,32 @@ def acquire_datasheet(mpn: str, library_root: Path, lcsc_code: str | None = None
     if out_path.exists():
         return out_path
 
-    urls = []
-
+    candidates = []
     if lcsc_code:
         try:
-            client = LcscClient()
-            part = client.get_part(lcsc_code)
-            if part and part.datasheet_url:
-                urls.append(part.datasheet_url)
+            part = LcscClient().get_part(lcsc_code)
+            if part:
+                candidates.extend(exact_mpn_candidates(mpn, [part]))
         except Exception as exc:
             logging.warning("Failed to get part from LCSC for %s: %s", lcsc_code, exc)
 
-    candidates = find_part_by_mpn(mpn)
-    for c in candidates:
-        if c.datasheet_url and c.datasheet_url not in urls:
-            urls.append(c.datasheet_url)
+    candidates.extend(find_part_by_mpn(mpn))
+    if expected_candidate is not None:
+        if not exact_mpn_candidates(mpn, [expected_candidate]):
+            raise SourcingError(f"Selected candidate MPN does not match {mpn}; resolve the identity before acquisition.")
+        candidates.insert(0, expected_candidate)
+    try:
+        exact = unambiguous_mpn_candidates(mpn, candidates)
+    except SourcingError as exc:
+        if expected_candidate is not None:
+            raise
+        logging.warning("Datasheet lookup refused: %s", exc)
+        return None
+
+    urls = []
+    for candidate in exact:
+        if candidate.datasheet_url and candidate.datasheet_url not in urls:
+            urls.append(candidate.datasheet_url)
 
     urls = urls[:3]
 

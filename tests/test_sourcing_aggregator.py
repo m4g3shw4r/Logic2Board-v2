@@ -1,6 +1,6 @@
 """Tests for multi-provider component sourcing aggregator.
 
-Tests search_all, find_part_by_mpn deduplication, select_best_part heuristics,
+Tests search_all, find_part_by_mpn exact filtering and offer preservation, select_best_part heuristics,
 error capture resilience, and to_part_evidence transformation.
 """
 
@@ -120,8 +120,8 @@ def test_search_all_handles_provider_api_error_and_captures_errors():
     assert "Invalid unique identifier." in res.errors["mouser"]
 
 
-def test_find_part_by_mpn_deduplication():
-    """Verify find_part_by_mpn deduplicates by MPN across distributors, retaining highest stock."""
+def test_find_part_by_mpn_preserves_exact_offers():
+    """Verify exact lookup retains both supplier offers and excludes unrelated MPNs."""
     c1 = PartCandidate(
         provider="prov1",
         provider_part_id="p1-lm358",
@@ -150,12 +150,12 @@ def test_find_part_by_mpn_deduplication():
     agg = PartAggregator(providers=[p1, p2])
     results = agg.find_part_by_mpn("LM358")
 
-    # Should have 2 unique MPNs: LM358 (with 2500 stock) and NE555 (1000 stock)
+    # Both LM358 offers remain; NE555 does not satisfy the requested MPN.
     assert len(results) == 2
     assert results[0].mpn == "LM358"
     assert results[0].stock == 2500
-    assert results[1].mpn == "NE555"
-    assert results[1].stock == 1000
+    assert results[1] == c1
+    assert results[0] == c2
 
 
 def test_select_best_part_prefer_jlcpcb_basic():

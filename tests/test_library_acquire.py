@@ -1,8 +1,22 @@
-import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
+
 from src.library.acquire import acquire_component
-from src.sourcing.types import PartCandidate
+from src.sourcing.types import PartCandidate, PartSearchResult
+
+
+@pytest.fixture(autouse=True)
+def mock_provider_boundaries(monkeypatch):
+    """Keep acquisition tests independent of distributor clients and local caches."""
+    client = MagicMock()
+    client.search.return_value = PartSearchResult(provider="lcsc", results=[])
+    client.get_part.return_value = None
+    monkeypatch.setattr("src.library.acquire.LcscClient", lambda: client)
+    monkeypatch.setattr("src.library.datasheet.LcscClient", lambda: client)
+    monkeypatch.setattr("src.library.datasheet.find_part_by_mpn", lambda _: [])
+
 
 @patch("src.library.acquire.find_part_by_mpn")
 @patch("src.library.acquire.acquire_datasheet")
@@ -10,7 +24,7 @@ from src.sourcing.types import PartCandidate
 @patch("src.library.acquire.generate_symbol")
 @patch("src.library.acquire.generate_footprint")
 def test_acquire_component_mpn(mock_gf, mock_gs, mock_edd, mock_ad, mock_find, tmp_path):
-    mock_find.return_value = [PartCandidate(mpn="LM317", manufacturer="TI", provider="test", provider_part_id="123", stock=100, price_breaks=[], is_jlcpcb_basic=False)]
+    mock_find.return_value = [PartCandidate(mpn="LM317", manufacturer="TI", package_code="SOT-223", package_pin_count=3, provider="test", provider_part_id="123", stock=100, price_breaks=[], is_jlcpcb_basic=False)]
     mock_ad.return_value = tmp_path / "datasheet.pdf"
     
     data = MagicMock()
@@ -38,7 +52,7 @@ def test_acquire_component_mpn(mock_gf, mock_gs, mock_edd, mock_ad, mock_find, t
 @patch("src.kicad.reader.read_file")
 @pytest.mark.network
 def test_acquire_mpn_routes_through_easyeda(mock_rf, mock_cb, mock_fec, mock_ad, mock_find, tmp_path):
-    mock_find.return_value = [PartCandidate(mpn="LM317", manufacturer="TI", provider="lcsc", provider_part_id="C347367", stock=100, price_breaks=[], is_jlcpcb_basic=False)]
+    mock_find.return_value = [PartCandidate(mpn="LM317", manufacturer="TI", package_code="SOT-223", package_pin_count=3, provider="lcsc", provider_part_id="C347367", stock=100, price_breaks=[], is_jlcpcb_basic=False)]
     mock_ad.return_value = None # No datasheet
     
     mock_fec.return_value = MagicMock()
@@ -73,7 +87,7 @@ def test_acquire_mpn_routes_through_easyeda(mock_rf, mock_cb, mock_fec, mock_ad,
 @patch("src.sourcing.easyeda.fetch_easyeda_component")
 @patch("src.kicad.easyeda_converter.convert_both")
 def test_acquire_lcsc_direct(mock_cb, mock_fec, mock_lcsc, tmp_path):
-    mock_lcsc.return_value.get_part.return_value = MagicMock(mpn="RES", manufacturer="UNI-ROYAL", package_code="0603")
+    mock_lcsc.return_value.get_part.return_value = PartCandidate(mpn="RES", manufacturer="UNI-ROYAL", package_code="0603", package_pin_count=2, provider="lcsc", provider_part_id="C25804")
     
     mock_fec.return_value = MagicMock()
     mock_res = MagicMock()

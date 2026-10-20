@@ -1,7 +1,7 @@
 """Multi-provider component search aggregator and evidence adapter.
 
 Provides high-level unified search across all configured distributors,
-MPN deduplication, heuristic part selection, and conversion to Phase 1 PartEvidence.
+exact MPN filtering with separate supplier offers, heuristic part selection, and conversion to Phase 1 PartEvidence.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from src.models.evidence import (
 )
 from src.sourcing.base import PartSource, ProviderNotConfiguredError
 from src.sourcing.digikey import DigiKeyClient
+from src.sourcing.identity import exact_mpn_candidates, mpn_key
 from src.sourcing.lcsc import LcscClient
 from src.sourcing.mouser import MouserClient
 from src.sourcing.octopart import OctopartClient
@@ -108,23 +109,18 @@ class PartAggregator:
         return results
 
     def find_part_by_mpn(self, mpn: str) -> list[PartCandidate]:
-        """Query all configured providers for an exact MPN, deduplicate, and sort by stock descending."""
+        """Return every exact MPN offer, sorted by descending stock with stable ties.
+
+        Only outer whitespace and ASCII letter case are ignored. Invalid requests
+        raise ValueError before search; no exact match returns an empty list.
+        Provider fields remain unchanged. Catalog matches are not qualified parts.
+        """
+        mpn_key(mpn)
         query = PartSearchQuery(keywords=mpn.strip(), max_results=20)
         search_results = self.search_all(query)
-
-        all_candidates: list[PartCandidate] = []
-        for res in search_results.values():
-            all_candidates.extend(res.results)
-
-        # Deduplicate by normalized MPN, retaining candidate with highest stock
-        best_by_mpn: dict[str, PartCandidate] = {}
-        for c in all_candidates:
-            key = c.mpn.strip().upper()
-            if key not in best_by_mpn or c.stock > best_by_mpn[key].stock:
-                best_by_mpn[key] = c
-
-        sorted_candidates = sorted(best_by_mpn.values(), key=lambda c: c.stock, reverse=True)
-        return sorted_candidates
+        candidates = [c for result in search_results.values() for c in result.results]
+        exact = exact_mpn_candidates(mpn, candidates)
+        return sorted(exact, key=lambda c: c.stock, reverse=True)
 
     def select_best_part(
         self,
@@ -275,7 +271,8 @@ def search_all(
 
 
 def find_part_by_mpn(mpn: str) -> list[PartCandidate]:
-    """Find component across all configured distributors by MPN."""
+    """Return separate exact offers; invalid input raises ValueError before provider setup."""
+    mpn_key(mpn)
     return get_default_aggregator().find_part_by_mpn(mpn)
 
 
