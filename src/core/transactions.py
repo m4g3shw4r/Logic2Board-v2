@@ -1,12 +1,16 @@
-"""Atomic Transaction & Rollback Engine.
+"""Transaction & Rollback Engine.
 
-Implements atomic, two-phase mutations on circuit files:
+Implements staged mutations with in-process recovery on circuit files:
 - Generates immutable planId tokens (base64url-encoded SHA-256 payload checksums)
 - Stages changes in a .l2b/staging/ directory
 - Backs up originals to .l2b/transactions/ before applying
-- Verifies SHA-256 pre- and post-conditions; rolls back atomically if hash checks fail
-- Enforces strict path containment (no symlink escapes, no null-byte injection, no '..' traversal, rejects Windows paths)
+- Verifies SHA-256 pre- and post-conditions; recovers completed mutations on failure
+- Enforces strict path containment (no symlink escapes, no null-byte injection, no '..' traversal, accepts confined native Windows and POSIX paths)
 - Uses atomic rename with exclusive creation ('x' flag) and lock files with PID liveness checks
+
+Individual replacements are atomic; a multi-file transaction is not crash- or
+power-loss atomic. Locks are cooperative, and path/hash checks cannot exclude a
+hostile process racing filesystem calls.
 """
 
 from __future__ import annotations
@@ -16,12 +20,13 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -152,32 +157,69 @@ def stable_json(value: Any) -> str:
 
 
 def validate_path_syntax(path_str: str) -> None:
-    """Enforce strict path containment rules against traversal, null bytes, and windows paths."""
+    """Reject traversal, NUL, UNC/device paths and ambiguous Windows names.
+
+    Drive-absolute Windows syntax is accepted lexically on every host; filesystem
+    operations additionally require the host's native path form and allowed roots.
+    POSIX filenames retain their native semantics, including colons.
+    """
     if "\0" in path_str:
         raise PathConfinementError("Path contains null byte injection")
-
-    # Reject Windows-style drive letters (e.g. C:\... or C:/...) and UNC shares (\\... or //...)
-    if re.match(r"^[a-zA-Z]:[/\\]", path_str) or path_str.startswith(("\\\\", "//")):
-        raise PathConfinementError(f"Windows-style or UNC path rejected: {path_str}")
-
-    # Reject .. segments
-    parts = Path(path_str).parts
-    if ".." in parts or path_str == ".." or path_str.startswith("../") or "/../" in path_str or "\\..\\" in path_str:
+    if path_str.startswith(("\\\\", "//", "\\")):
+        raise PathConfinementError(f"UNC, device or root-relative path rejected: {path_str}")
+    if ".." in re.split(r"[/\\]", path_str):
         raise PathConfinementError(f"Relative path traversal (..) rejected: {path_str}")
+
+    drive = re.match(r"^[a-zA-Z]:", path_str)
+    if drive and not re.match(r"^[a-zA-Z]:[/\\]", path_str):
+        raise PathConfinementError(f"Drive-relative path rejected: {path_str}")
+    if drive or os.name == "nt":
+        tail = path_str[2:] if drive else path_str
+        if ":" in tail:
+            raise PathConfinementError(f"Alternate data stream rejected: {path_str}")
+        for part in re.split(r"[/\\]", tail):
+            if part not in ("", ".") and (
+                part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+            ):
+                raise PathConfinementError(f"Ambiguous Windows filename rejected: {path_str}")
+
+
+def _native_absolute(path: str | Path, base: Path | None = None) -> Path:
+    """Validate syntax before turning a native path into a lexical absolute path."""
+    text = str(path)
+    validate_path_syntax(text)
+    if os.name != "nt" and PureWindowsPath(text).drive:
+        raise PathConfinementError(f"Windows path requires a Windows host: {text}")
+    p = Path(text)
+    if os.name == "nt" and p.root and not p.drive:
+        raise PathConfinementError(f"Root-relative path rejected: {text}")
+    return p if p.is_absolute() else (base or Path.cwd()) / p
+
+
+def _reject_links(path: Path) -> None:
+    """Inspect ancestors first, without following symlinks or Windows reparse points."""
+    for component in (*reversed(path.parents), path):
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            break
+        if stat.S_ISLNK(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise PathConfinementError(f"Symlinks and reparse points are disallowed: {component}")
 
 
 def canonical_roots(roots: list[str | Path]) -> list[Path]:
-    """Validate and return canonical absolute directories for allowed project roots."""
+    """Return real native directories, rejecting linked roots and their ancestors."""
     if not roots:
         raise PathConfinementError("Explicit allowed project roots are required")
-
     result: list[Path] = []
-    for r in roots:
-        p = Path(r).resolve()
-        if not p.is_dir() or p.is_symlink():
+    for root in roots:
+        p = _native_absolute(root)
+        _reject_links(p)
+        if not p.is_dir():
             raise PathConfinementError(f"Allowed root must be a real directory: {p}")
-        result.append(p)
-
+        result.append(p.resolve())
     return result
 
 
@@ -200,29 +242,21 @@ def path_policy(
         PathConfinementError: If syntax violates confinement or escapes allowed roots.
         FileNotFoundError: If must_exist is True and path does not exist.
     """
-    path_str = str(path)
-    validate_path_syntax(path_str)
-
-    if roots:
+    if roots is not None:
         allowed = canonical_roots(roots)
     else:
-        allowed = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
-        env_roots = os.environ.get("L2B_ALLOWED_ROOTS")
-        if env_roots:
-            for r in env_roots.split(os.pathsep):
-                if r.strip():
-                    p = Path(r.strip()).resolve()
-                    if p.is_dir() and p not in allowed:
-                        allowed.append(p)
+        defaults: list[str | Path] = [Path.cwd(), Path(tempfile.gettempdir())]
+        defaults.extend(r.strip() for r in os.environ.get("L2B_ALLOWED_ROOTS", "").split(os.pathsep) if r.strip())
+        allowed = canonical_roots(defaults)
 
-    raw_p = Path(path_str)
-    check_p = (allowed[0] / raw_p) if not raw_p.is_absolute() else raw_p
-
-    if check_p.is_symlink():
-        raise PathConfinementError(f"Symlinks are disallowed: {path}")
-
+    check_p = _native_absolute(path, allowed[0])
+    # Lexical containment precedes any target filesystem access, including on a
+    # foreign drive. Path component comparison also rejects sibling prefixes.
+    if not any(check_p.is_relative_to(root) for root in allowed):
+        raise PathConfinementError(f"Path escapes allowed workspace roots: {path}")
+    _reject_links(check_p)
     resolved = check_p.resolve()
-    if not any(resolved == r or r in resolved.parents for r in allowed):
+    if not any(resolved.is_relative_to(root) for root in allowed):
         raise PathConfinementError(f"Path escapes allowed workspace roots: {path}")
 
     if must_exist and not resolved.exists():
@@ -246,33 +280,17 @@ class StoragePaths(dict):
 
 def transaction_paths(root: str | Path, source: str | Path) -> StoragePaths:
     """Create and return validated transaction storage structure under root."""
-    root_p = Path(root).resolve()
-    source_p = Path(source).resolve()
-
-    if not root_p.is_dir() or root_p.is_symlink():
-        raise PathConfinementError(f"Allowed root must be a real directory: {root_p}")
-
-    storage = root_p / ".l2b"
-    if str(storage).lower() == str(source_p).lower():
-        raise PathConfinementError("Invalid transaction storage path: aliases source")
-
-    storage.mkdir(parents=True, exist_ok=True)
-    actual_storage = storage.resolve()
-
-    if not (actual_storage == root_p or root_p in actual_storage.parents):
-        raise PathConfinementError("Transaction storage escapes project root")
-
-    if actual_storage == source_p or actual_storage in source_p.parents:
+    root_p = canonical_roots([root])[0]
+    source_p = path_policy(source, [root_p], must_exist=False)
+    storage = path_policy(root_p / ".l2b", [root_p], must_exist=False)
+    if storage == source_p or storage in source_p.parents:
         raise PathConfinementError("Transaction storage escapes project root or aliases source directory")
-
-    paths = StoragePaths(storage=actual_storage)
+    # Validate every existing component before creating any storage directory.
+    paths = StoragePaths(storage=storage)
     for name in ["plans", "staging", "transactions", "evidence", "locks"]:
-        sub = actual_storage / name
-        sub.mkdir(parents=True, exist_ok=True)
-        actual_sub = sub.resolve()
-        if not (actual_sub == actual_storage or actual_storage in actual_sub.parents):
-            raise PathConfinementError(f"Transaction child escapes storage: {name}")
-        paths[name] = actual_sub
+        paths[name] = path_policy(storage / name, [root_p], must_exist=False)
+    for directory in paths.values():
+        directory.mkdir(parents=True, exist_ok=True)
 
     return paths
 
@@ -290,6 +308,35 @@ class FileLock:
     def is_pid_alive(pid: int) -> bool:
         if pid <= 0:
             return False
+        if os.name == "nt":
+            # kill(pid, 0) is not a harmless existence probe on Windows.
+            # Query only; never send a signal or terminate a lock owner.
+            import ctypes
+            from ctypes import wintypes
+
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            kernel.GetExitCodeProcess.restype = wintypes.BOOL
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel.CloseHandle.restype = wintypes.BOOL
+            process_query_limited_information = 0x1000
+            handle = kernel.OpenProcess(process_query_limited_information, False, pid)
+            if not handle:
+                error = ctypes.get_last_error()
+                if error == 87:  # ERROR_INVALID_PARAMETER: PID does not exist.
+                    return False
+                if error == 5:  # ERROR_ACCESS_DENIED: conservatively retain lock.
+                    return True
+                raise ctypes.WinError(error)
+            try:
+                exit_code = wintypes.DWORD()
+                if not kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                return exit_code.value == 259  # STILL_ACTIVE, per Win32 API.
+            finally:
+                kernel.CloseHandle(handle)
         try:
             os.kill(pid, 0)
             return True
@@ -372,20 +419,9 @@ def _get_mutation_bytes(content: bytes | str | None) -> bytes:
 
 def canonical_source(path: str | Path, roots: list[Path]) -> Path:
     """Validate that candidate source file exists, is regular, non-symlink, and inside roots."""
-    path_str = str(path)
-    validate_path_syntax(path_str)
-
-    raw_p = Path(path_str)
-    check_p = (roots[0] / raw_p) if not raw_p.is_absolute() and roots else raw_p
-    if check_p.is_symlink():
-        raise PathConfinementError(f"Source must be a regular non-link file: {path}")
-
-    p = check_p.resolve()
-    if not p.is_file() or p.is_symlink():
+    p = path_policy(path, roots, must_exist=False)
+    if not p.is_file():
         raise PathConfinementError(f"Source must be a regular non-link file: {p}")
-
-    if not any(p == r or r in p.parents for r in roots):
-        raise PathConfinementError(f"Source escapes allowed project roots: {p}")
 
     return p
 
@@ -466,15 +502,7 @@ def plan_transaction(
     # Validate each mutation's path syntax and existence preconditions
     serialized_mutations: list[dict[str, Any]] = []
     for m in mutations:
-        validate_path_syntax(str(m.path))
-        p = Path(m.path)
-        if not p.is_absolute():
-            p = (roots[0] / p).resolve()
-        else:
-            p = p.resolve()
-
-        if not any(p == r or r in p.parents for r in roots):
-            raise PathConfinementError(f"Mutation path escapes allowed project roots: {m.path}")
+        p = path_policy(m.path, roots, must_exist=False)
 
         content_bytes = _get_mutation_bytes(m.content) if m.content is not None else None
 
@@ -515,6 +543,14 @@ def plan_transaction(
     )
 
 
+def _verify_target_state(target: Path, expected_hash: str | None, roots: list[Path], phase: str) -> None:
+    """Refuse mutations outside confinement or over changed bytes/existence."""
+    path_policy(target, roots, must_exist=False)
+    current_hash = sha256_bytes(target.read_bytes()) if target.exists() else None
+    if current_hash != expected_hash:
+        raise TransactionError(f"Concurrent source modification detected {phase}: {target}")
+
+
 def apply_transaction(
     plan_or_id: TransactionPlan | str,
     allowed_roots: list[str | Path] | dict[str, Any] | None = None,
@@ -522,7 +558,13 @@ def apply_transaction(
     native_validate: Callable[[Path], Any] | None = None,
     **kwargs: Any,
 ) -> ApplyResult:
-    """Execute two-phase atomic mutation with pre/post hash verification and automatic rollback."""
+    """Apply a plan/token within allowed roots, returning its verdict and audit data.
+
+    Hooks and native validation run before replacement. Ordinary exceptions undo
+    completed mutations in reverse order while locks remain held. Recovery refuses
+    diverged targets; failures return retained evidence paths in details.recovery.
+    This does not provide crash or power-loss atomicity across files.
+    """
     if isinstance(allowed_roots, dict):
         opts = allowed_roots
         allowed_roots = opts.get("allowedRoots") or opts.get("allowed_roots")
@@ -544,64 +586,56 @@ def apply_transaction(
         else:
             plan = plan_or_id
 
-        roots = canonical_roots(allowed_roots) if allowed_roots else [Path(r) for r in plan.allowed_roots] or [Path.cwd().resolve()]
+        roots = canonical_roots(allowed_roots or plan.allowed_roots or [Path.cwd()])
+        target_paths = [path_policy(m.path, roots, must_exist=False) for m in plan.mutations]
         paths = transaction_paths(roots[0], roots[0] / "placeholder")
     except Exception as e:
         return ApplyResult(status="failed", failure_reason=str(e))
 
-    # Identify target files to lock
-    target_paths: list[Path] = []
-    for m in plan.mutations:
-        p = Path(m.path)
-        if not p.is_absolute():
-            p = (roots[0] / p).resolve()
-        else:
-            p = p.resolve()
-        target_paths.append(p)
-
-    # Acquire locks in deterministic order
     locks: list[FileLock] = []
-    for tp in sorted(target_paths):
-        lock_file = paths["locks"] / f"{sha256_bytes(str(tp))}.lock"
-        lock = FileLock(lock_file)
-        try:
-            lock.acquire()
-            locks.append(lock)
-        except LockError as le:
-            # Release already acquired locks
-            for lk in locks:
-                lk.release()
-            return ApplyResult(status="failed", failure_reason=str(le))
-
     # Track backups and staged files for atomic rollback
     backups: list[tuple[Path, bytes, Path]] = []  # (target_path, original_bytes, backup_file)
+    original_hashes: dict[Path, str | None] = {}  # None means absent, distinct from an empty file's hash.
     staged_files: list[tuple[Path, Path]] = []    # (target_path, stage_file)
-    committed = False
+    completed_mutations: list[tuple[Path, str | None]] = []  # Target and hash after mutation; None means deleted.
+    restore_stages: list[Path] = []
+    tx_file: Path | None = None
     native_result: dict[str, Any] | None = None
 
     try:
+        # Acquire locks in deterministic order inside the shared failure/cleanup path.
+        for tp in sorted(target_paths):
+            lock_file = paths["locks"] / f"{sha256_bytes(str(tp))}.lock"
+            lock = FileLock(lock_file)
+            lock.acquire()
+            locks.append(lock)
+
         # Phase 1: Precondition check and backup creation
         for m, tp in zip(plan.mutations, target_paths):
-            if not tp.is_relative_to(roots[0]) and not any(tp == r or r in tp.parents for r in roots):
-                raise PathConfinementError(f"Target path escapes allowed roots: {tp}")
-
-            original_bytes = tp.read_bytes() if tp.exists() else b""
-            current_hash = sha256_bytes(original_bytes) if tp.exists() else None
+            path_policy(tp, roots, must_exist=False)
+            try:
+                original_bytes = tp.read_bytes()
+            except FileNotFoundError:
+                original_bytes = None
+            current_hash = sha256_bytes(original_bytes) if original_bytes is not None else None
+            original_hashes[tp] = current_hash
 
             if m.operation in ("modify", "delete"):
-                if not tp.exists():
+                if current_hash is None:
                     raise TransactionError(f"Precondition failed: target file does not exist for {m.operation}: {tp}")
                 if m.expected_hash and current_hash != m.expected_hash:
                     raise TransactionError(f"Precondition failed: expected hash {m.expected_hash}, got {current_hash}")
 
             # Backup original if it exists
-            if tp.exists():
+            if original_bytes is not None:
                 backup_name = f"{plan.payload_hash}.{uuid.uuid4().hex}.before"
                 backup_file = paths["transactions"] / backup_name
                 with open(backup_file, "xb") as f:
                     f.write(original_bytes)
                 backups.append((tp, original_bytes, backup_file))
 
+        # Capture every original before any staging hook or validator runs.
+        for m, tp in zip(plan.mutations, target_paths):
             # Prepare new content
             if m.operation in ("create", "modify"):
                 new_bytes = _get_mutation_bytes(m.content)
@@ -625,23 +659,28 @@ def apply_transaction(
                     native_result = v_res if isinstance(v_res, dict) else {"outcome": outcome}
 
         # Phase 2: Pre-replace verification
-        for tp, orig_bytes, _ in backups:
+        for tp in target_paths:
             if "before_replace" in hooks:
                 hooks["before_replace"](tp)
-            # Concurrency check: verify source hash hasn't drifted since backup
-            if tp.exists() and sha256_bytes(tp.read_bytes()) != sha256_bytes(orig_bytes):
-                raise TransactionError("Concurrent source modification detected before replacement")
+
+        # Revalidate all original states after every hook, before the first mutation.
+        for tp in target_paths:
+            _verify_target_state(tp, original_hashes[tp], roots, "before replacement")
 
         # Phase 3: Atomic replace
         for tp, stage_file in staged_files:
-            # POSIX rename (atomic replace)
+            path_policy(stage_file, [paths["staging"]])
+            staged_hash = sha256_bytes(stage_file.read_bytes())
+            _verify_target_state(tp, original_hashes[tp], roots, "before replacement")
+            # Native same-filesystem atomic replacement.
             os.replace(stage_file, tp)
+            completed_mutations.append((tp, staged_hash))
 
         for m, tp in zip(plan.mutations, target_paths):
-            if m.operation == "delete" and tp.exists():
+            if m.operation == "delete":
+                _verify_target_state(tp, original_hashes[tp], roots, "before deletion")
                 tp.unlink()
-
-        committed = True
+                completed_mutations.append((tp, None))
 
         # Phase 4: Post-commit verification
         for m, tp in zip(plan.mutations, target_paths):
@@ -707,35 +746,58 @@ def apply_transaction(
         )
 
     except Exception as e:
-        # Error during staging or post-replace: perform atomic rollback
-        rollback_done = False
-        if committed:
-            # Restore files from backups
-            for tp, orig_bytes, backup_file in backups:
-                try:
-                    restore_stage = backup_file.with_suffix(f".restore.{uuid.uuid4().hex}")
-                    with open(restore_stage, "xb") as f:
-                        f.write(orig_bytes)
-                    os.replace(restore_stage, tp)
-                    rollback_done = True
-                except Exception as re:
-                    return ApplyResult(
-                        status="failed",
-                        failure_reason=f"{e}; automatic recovery failed: {re}",
-                        rollback_performed=False,
-                    )
-
-        # Cleanup leftover stage files
-        for _, stage_file in staged_files:
+        originals = {tp: original for tp, original, _ in backups}
+        recovered_paths: list[str] = []
+        recovery_failures: list[dict[str, str]] = []
+        for tp, applied_hash in reversed(completed_mutations):
             try:
-                stage_file.unlink(missing_ok=True)
-            except OSError:
-                pass
+                _verify_target_state(tp, applied_hash, roots, "during recovery")
+                original = originals.get(tp)
+                if original is None:
+                    tp.unlink()
+                else:
+                    restore_stage = path_policy(
+                        paths["staging"] / f"{uuid.uuid4().hex}.restore", [paths["staging"]], must_exist=False,
+                    )
+                    restore_stages.append(restore_stage)
+                    with open(restore_stage, "xb") as f:
+                        f.write(original)
+                    path_policy(restore_stage, [paths["staging"]])
+                    _verify_target_state(tp, applied_hash, roots, "during recovery")
+                    os.replace(restore_stage, tp)
+                _verify_target_state(tp, sha256_bytes(original) if original is not None else None, roots, "during recovery")
+                recovered_paths.append(str(tp))
+            except Exception as recovery_error:
+                recovery_failures.append({"path": str(tp), "reason": str(recovery_error)})
+
+        # Retain all available stages/backups if any restoration fails.
+        if not recovery_failures:
+            for _, stage_file in staged_files:
+                try:
+                    path_policy(stage_file, [paths["staging"]], must_exist=False)
+                    stage_file.unlink(missing_ok=True)
+                except Exception as cleanup_error:
+                    recovery_failures.append({"path": str(stage_file), "reason": str(cleanup_error)})
+
+        rollback_done = bool(completed_mutations) and not recovery_failures
+        failure_reason = str(e)
+        if recovery_failures:
+            failure_reason += "; automatic recovery failed: " + "; ".join(
+                f"{failure['path']}: {failure['reason']}" for failure in recovery_failures
+            )
 
         return ApplyResult(
             status="rolled_back" if rollback_done else "failed",
-            failure_reason=str(e),
+            failure_reason=failure_reason,
             rollback_performed=rollback_done,
+            details={"recovery": {
+                "completedCount": len(completed_mutations),
+                "recoveredPaths": recovered_paths,
+                "failures": recovery_failures,
+                "backupPaths": [str(backup) for _, _, backup in backups],
+                "stagePaths": [str(stage) for _, stage in staged_files] + [str(stage) for stage in restore_stages],
+                "transactionRecord": str(tx_file) if tx_file is not None else None,
+            }},
         )
 
     finally:
@@ -755,12 +817,15 @@ def rollback_transaction(
     paths = transaction_paths(roots[0], roots[0] / "placeholder")
 
     # Find transaction record
-    tx_file = paths["transactions"] / f"{plan_id_or_tx_id}.json"
-    if not tx_file.exists():
+    tx_file = None
+    if re.fullmatch(r"[a-f0-9]{64}", plan_id_or_tx_id):
+        tx_file = path_policy(paths["transactions"] / f"{plan_id_or_tx_id}.json", roots, must_exist=False)
+    if tx_file is None or not tx_file.exists():
         # Search all records for matching planId
         found = False
         for f in paths["transactions"].glob("*.json"):
             try:
+                path_policy(f, roots)
                 data = json.loads(f.read_text(encoding="utf-8"))
                 if data.get("planId") == plan_id_or_tx_id or data.get("transactionId") == plan_id_or_tx_id:
                     tx_file = f
@@ -772,10 +837,13 @@ def rollback_transaction(
             return ApplyResult(status="failed", failure_reason=f"Transaction record not found: {plan_id_or_tx_id}")
 
     tx_data = json.loads(tx_file.read_text(encoding="utf-8"))
-    source_path = Path(tx_data["sourcePath"])
+    try:
+        source_path = path_policy(tx_data["sourcePath"], roots, must_exist=False)
+        backup_path = path_policy(tx_data["backup"], [paths["transactions"]]) if tx_data.get("backup") else None
+    except (ValueError, OSError) as exc:
+        return ApplyResult(status="failed", failure_reason=str(exc))
     before_hash = tx_data.get("beforeHash")
     after_hash = tx_data.get("afterHash")
-    backup_path = Path(tx_data["backup"]) if tx_data.get("backup") else None
 
     if not source_path.exists():
         return ApplyResult(status="failed", failure_reason="Source file does not exist")
@@ -794,9 +862,10 @@ def rollback_transaction(
         return ApplyResult(status="failed", failure_reason="Rollback recovery hash mismatch")
 
     # Atomic restore
-    restore_stage = paths["staging"] / f"{plan_id_or_tx_id}.rollback.{uuid.uuid4().hex}"
+    restore_stage = paths["staging"] / f"{uuid.uuid4().hex}.rollback"
     with open(restore_stage, "xb") as f:
         f.write(original_bytes)
+    path_policy(source_path, roots)
     os.replace(restore_stage, source_path)
 
     if sha256_bytes(source_path.read_bytes()) != before_hash:
@@ -823,6 +892,7 @@ def load_transaction(transaction_id: str, roots: list[Path]) -> dict[str, Any]:
         cand_tx_file = cand.transactions / f"{transaction_id}.json"
         if cand_tx_file.exists():
             try:
+                path_policy(cand_tx_file, [cand.transactions])
                 transaction = json.loads(cand_tx_file.read_text(encoding="utf-8"))
                 paths = cand
                 break

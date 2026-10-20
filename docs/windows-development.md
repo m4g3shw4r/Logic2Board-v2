@@ -134,14 +134,120 @@ non-HTTP child networking is not an OS sandbox, and proxy settings are not proof
 that every possible external program is confined. Repository live HTTP paths are
 marked for explicit selection. Do not add unmarked external-service calls.
 
-A later broad check is `& $py -m pytest --basetemp=local/dev-verify/full-tmp` with
-normal conftest/configuration. It was not rerun for this narrow publication fix.
-The last full baseline was 706 passed, 57 failed, 6 setup errors, 8 skipped,
-5 deselected, before the current selection changes. It is historical evidence,
-not the current full-suite verdict. See ENVIRONMENT-K6-VERIFICATION.md for categories.
+The transaction compatibility milestone ran one full default offline suite:
+751 passed, 10 failed, 5 skipped, 52 deselected and 3 setup errors (248.74s,
+exit 1; no collection errors). Its 48 transaction regressions passed; one separate
+symlink test skipped for Windows permissions. The remaining failures are detailed
+by cause and test node in ENVIRONMENT-K6-VERIFICATION.md. Earlier full-suite counts
+used different selections and remain historical evidence.
 
-Windows transaction path policy, synthesis/routing/release behavior, electrical
-checks, and export defects were not repaired. K4 producer version 1 and frozen
+The earlier environment refresh did not repair transaction path handling. The
+bounded compatibility change below addresses that boundary. Synthesis/routing/
+release behavior, electrical checks, and export defects remain outside scope. K4 producer version 1 and frozen
 K5/K6 evidence remain unchanged. No retained-library replay, source registration,
 extraction, model loading, candidate writes, or knowledge promotion occurred in
 this refresh. Linux and clean wheel installation remain UNDETERMINED.
+
+
+## Windows transaction compatibility milestone
+
+The shared transaction boundary accepts drive-absolute Windows paths such as
+`C:/workspace/project/board.kicad_pcb` and `C:\workspace\project\board.kicad_pcb`
+inside explicit allowed roots. Spaces and Unicode names are supported. Relative
+paths resolve against the first allowed root, independently of the current
+working directory. POSIX absolute paths keep their native semantics on POSIX;
+a Windows drive path is not interpreted as a POSIX relative filename.
+
+UNC shares, device namespaces, drive-relative paths (`C:board`), root-relative
+Windows paths, NUL, parent traversal, sibling-prefix escapes, alternate data
+streams, reserved Windows device names and trailing-dot/space aliases are rejected.
+The lexical root check precedes target filesystem inspection. Existing ancestors
+and targets must not be symlinks or Windows reparse points, including junctions.
+The same checks cover allowed roots, transaction storage, rehydrated plans and
+rollback source/backup paths. Checks repeat after hooks and before replacement;
+this is a cooperative file-lock protocol, not a handle-based sandbox against a
+hostile process racing directory replacement between filesystem calls.
+
+Plan/transaction v1 schemas and content encoding are unchanged. Windows rollback
+looks up self-describing plan tokens without using the token as an oversized
+filename. Expected hashes, staging, native-validator rejection, atomic native
+replacement, rollback hash checks and overwrite behavior are retained. Windows
+lock liveness uses a read-only Win32 process query rather than `os.kill(pid, 0)`;
+the latter can signal the console instead of behaving like the POSIX probe.
+No global configuration, dependencies or native installations change.
+
+After configuring the session above, run:
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$root/local/dev-verify/windows-transactions" | Out-Null
+& $py -m pytest tests/test_transactions.py -q --basetemp=local/dev-verify/windows-transactions/final-focused-tmp --junitxml=local/dev-verify/windows-transactions/final-focused.xml
+& $py -m pytest tests/test_transactions.py tests/test_evidence.py tests/test_easyeda_converter.py tests/test_mcp_server.py tests/test_cli.py -q --basetemp=local/dev-verify/windows-transactions/callers-tmp --junitxml=local/dev-verify/windows-transactions/callers.xml
+& "$venv/Scripts/ruff.exe" check src/core/transactions.py tests/test_transactions.py
+& $py -m pytest --basetemp=local/dev-verify/windows-transactions/full-tmp --junitxml=local/dev-verify/windows-transactions/full.xml
+```
+
+These commands use normal pytest configuration and conftest. Do not add
+`--allow-network`, install optional models, or treat deselected integrations as
+passing. Windows junction tests use disposable owned C: paths and remove only the
+junction itself. Symlink creation requires Windows permissions; any skip reports
+that prerequisite. Linux execution remains unverified. Actual counts and remaining
+failure categories are recorded in `ENVIRONMENT-K6-VERIFICATION.md`.
+
+### Partial-application recovery
+
+Ordinary in-process apply failures recover only filesystem mutations that completed,
+in reverse order. Recovery restores modified/deleted originals and removes newly
+created files. The existing create-over-existing behavior restores the prior bytes.
+Targets whose mutation did not complete are left unchanged by recovery. Locks remain
+held throughout recovery and are released before returning.
+
+Recovery checks confinement and the target's applied hash (or absence after deletion)
+before changing it. A diverged target is preserved and reported as a recovery failure.
+Other completed mutations still receive recovery attempts. A completely recovered
+apply returns `status="rolled_back"` and `rollbackPerformed=true`; a failure before any
+target mutation or incomplete recovery returns `status="failed"` and
+`rollbackPerformed=false`. `appliedCount` remains zero for failed/recovered applies.
+The original failure remains in `failureReason`; recovery errors are appended.
+
+Failed applies include additive `details.recovery` data: `completedCount`,
+`recoveredPaths`, `failures` (path/reason pairs), `backupPaths`, `stagePaths`, and
+`transactionRecord` (nullable). Evidence paths identify attempted locations and may
+already have been consumed by successful replacements or cleanup. Restoration
+failures retain available backup, unused-stage and restore-stage bytes. A failed
+record write can leave a partial record at the reported path; it is not evidence of
+a successful apply. Plan/transaction v1 schemas and successful result fields remain
+unchanged.
+
+This is cooperative, in-process recovery. Individual replacements are atomic;
+multi-file changes are not crash- or power-loss atomic. Repeated hash/path checks
+do not exclude a hostile process changing paths or bytes between filesystem calls.
+Recovery is best effort when storage fails or another writer diverges a target.
+Exact regression and full offline results are in `ENVIRONMENT-K6-VERIFICATION.md`.
+
+### Apply-time state checks and lock errors
+
+Apply captures every target's original existence and SHA-256 hash while holding
+the cooperative locks, before any staging hook or native validator runs. Absence
+is distinct from an existing empty file. `before_replace` runs for every target,
+including initially absent create targets. After all hooks, apply verifies every
+captured state before changing any target, then repeats the state and confinement
+check immediately before each replacement or deletion.
+
+A mismatch preserves the external bytes or absence. If earlier mutations completed,
+only those mutations enter the existing reverse recovery path. An unchanged existing
+file remains a valid create target and retains its prior overwrite behavior. Ordinary
+filesystem errors during later lock acquisition return a failed `ApplyResult` with
+the original error text, zero completed mutations and all earlier locks released.
+
+These checks qualify cooperative, ordinary in-process recovery only. They cannot
+prevent filesystem races between checks and mutations, and do not provide crash or
+power-loss atomicity. The separate 20 October 2026 verification evidence is under
+`local/dev-verify/state-lock-recovery/`; earlier evidence remains historical.
+
+The focused run passed 87 tests with one symlink-permission skip. Its single full
+offline run passed 789 tests, failed 11 and reported three setup errors. Compared
+with the prior recovery run, the 10 inherited failures and three setup errors remain.
+One added outside-checkout CLI test failure comes from this task keeping TEMP/TMP
+inside the checkout to respect its directory restriction. That test requires the
+sibling disposable C: temp route documented above; its outside-checkout behavior
+remains unverified in this run. Exact commands and node comparison are in the handoff.
