@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -143,6 +144,208 @@ def parse_routing_summary(text: str) -> dict[str, Any] | None:
     return None
 
 
+_WINDOWS = os.name == "nt"
+# Each grace, forced-exit, and pipe-drain wait is bounded by two seconds.
+# Win32 process creation flags: CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP.
+_WINDOWS_CREATION_FLAGS = 0x00000004 | 0x00000200
+_CLEANUP_SECONDS = 2.0
+
+
+class _WindowsJob:
+    """Own one Freerouting tree; attach its suspended root before it can spawn.
+
+    Win32 contracts and structure layouts:
+    https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
+    https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_extended_limit_information
+    https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/ns-tlhelp32-threadentry32
+    """
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+                ("flags", wintypes.DWORD), ("minimum", ctypes.c_size_t),
+                ("maximum", ctypes.c_size_t), ("active_limit", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD),
+                ("scheduling", wintypes.DWORD),
+            ]
+
+        class ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("basic", BasicLimits), ("io", ctypes.c_uint64 * 6),
+                ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
+                ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
+            ]
+
+        class Accounting(ctypes.Structure):
+            _fields_ = [
+                ("times", ctypes.c_int64 * 4), ("faults", wintypes.DWORD),
+                ("total", wintypes.DWORD), ("active", wintypes.DWORD),
+                ("terminated", wintypes.DWORD),
+            ]
+
+        class ThreadEntry(ctypes.Structure):
+            _fields_ = [
+                ("size", wintypes.DWORD), ("usage", wintypes.DWORD),
+                ("thread_id", wintypes.DWORD), ("process_id", wintypes.DWORD),
+                ("priority", wintypes.LONG), ("delta", wintypes.LONG),
+                ("flags", wintypes.DWORD),
+            ]
+
+        self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.ctypes = ctypes
+        self.accounting_type = Accounting
+        self.thread_type = ThreadEntry
+        self.api.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        self.api.CreateJobObjectW.restype = wintypes.HANDLE
+        self.api.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        self.api.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        self.api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self.api.QueryInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+        ]
+        self.api.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.api.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self.api.OpenProcess.restype = wintypes.HANDLE
+        self.api.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        self.api.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        self.api.Thread32First.argtypes = [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]
+        self.api.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]
+        self.api.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self.api.OpenThread.restype = wintypes.HANDLE
+        self.api.ResumeThread.argtypes = [wintypes.HANDLE]
+        self.api.ResumeThread.restype = wintypes.DWORD
+        self.handle = self.api.CreateJobObjectW(None, None)
+        self._check(self.handle, "create Freerouting job")
+        limits = ExtendedLimits()
+        # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE; breakaway remains disabled.
+        limits.basic.flags = 0x2000
+        try:
+            self._check(self.api.SetInformationJobObject(
+                self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits),
+            ), "configure Freerouting job")
+        except OSError:
+            self.close()
+            raise
+
+    def _check(self, result: object, operation: str) -> None:
+        """Raise a contextual Windows error instead of suppressing lifecycle failure."""
+        if not result:
+            raise OSError(f"{operation}: {self.ctypes.WinError(self.ctypes.get_last_error())}")
+
+    def attach_and_resume(self, proc: subprocess.Popen[str]) -> None:
+        """Assign the suspended root to the job, then resume its primary thread."""
+        # PROCESS_SET_QUOTA | PROCESS_TERMINATE, required by AssignProcessToJobObject.
+        process = self.api.OpenProcess(0x0101, False, proc.pid)
+        self._check(process, "open suspended Freerouting process")
+        try:
+            self._check(self.api.AssignProcessToJobObject(self.handle, process), "assign Freerouting job")
+        finally:
+            self._check(self.api.CloseHandle(process), "close Freerouting assignment handle")
+        # TH32CS_SNAPTHREAD. Only open/resume the suspended root's own thread.
+        snapshot = self.api.CreateToolhelp32Snapshot(0x00000004, 0)
+        if snapshot == self.ctypes.c_void_p(-1).value:
+            self._check(False, "snapshot suspended Freerouting thread")
+        try:
+            entry = self.thread_type()
+            entry.size = self.ctypes.sizeof(entry)
+            found = self.api.Thread32First(snapshot, self.ctypes.byref(entry))
+            while found:
+                if entry.process_id == proc.pid:
+                    thread = self.api.OpenThread(0x0002, False, entry.thread_id)  # THREAD_SUSPEND_RESUME
+                    self._check(thread, "open suspended Freerouting thread")
+                    try:
+                        if self.api.ResumeThread(thread) == 0xFFFFFFFF:
+                            self._check(False, "resume Freerouting thread")
+                    finally:
+                        self._check(self.api.CloseHandle(thread), "close Freerouting thread handle")
+                    return
+                found = self.api.Thread32Next(snapshot, self.ctypes.byref(entry))
+            self._check(False, "find suspended Freerouting thread")
+        finally:
+            self._check(self.api.CloseHandle(snapshot), "close Freerouting thread snapshot")
+
+    def active(self) -> bool:
+        """Return whether the owned job still contains active processes."""
+        data = self.accounting_type()
+        self._check(self.api.QueryInformationJobObject(
+            self.handle, 1, self.ctypes.byref(data), self.ctypes.sizeof(data), None,
+        ), "query Freerouting job")
+        return bool(data.active)
+
+    def terminate(self) -> None:
+        """Force termination of every process in this job only."""
+        self._check(self.api.TerminateJobObject(self.handle, 1), "terminate Freerouting job")
+
+    def close(self) -> None:
+        """Confirm exit of any remaining descendants, then release the job handle."""
+        try:
+            if self.active():
+                self.terminate()
+                deadline = time.monotonic() + _CLEANUP_SECONDS
+                while self.active() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                if self.active():
+                    raise OSError("Freerouting job still active while closing")
+        finally:
+            # Kill-on-close remains a fallback if querying or termination fails.
+            self._check(self.api.CloseHandle(self.handle), "close Freerouting job")
+
+
+def _stop_process_tree(proc: subprocess.Popen[str], job: _WindowsJob | None) -> None:
+    """Stop the owned tree, reap its root, and drain pipes within bounded waits.
+
+    Windows console groups support CTRL_BREAK; hosts without a console fall back
+    to the job's forced termination. POSIX descendants inherit the new session's
+    process group. Descendants that deliberately detach are outside that contract.
+    Raises OSError or TimeoutExpired if cleanup cannot be confirmed.
+    """
+    if job is not None:
+        try:
+            _send_windows_break(proc)
+        except OSError:
+            # Services and GUI hosts may have no console; the job still owns the tree.
+            pass
+        deadline = time.monotonic() + _CLEANUP_SECONDS
+        while job.active() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if job.active():
+            job.terminate()
+        deadline = time.monotonic() + _CLEANUP_SECONDS
+        while job.active() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if job.active():
+            raise OSError(f"Freerouting job for PID {proc.pid} still has active processes")
+    else:
+        try:
+            _signal_posix_group(proc.pid, force=False)
+        except ProcessLookupError:
+            pass  # The entire owned group has already exited.
+        try:
+            proc.communicate(timeout=_CLEANUP_SECONDS)
+        except (subprocess.TimeoutExpired, UnicodeError, ValueError):
+            pass  # Still force the group if pipe draining or decoding fails.
+        try:
+            _signal_posix_group(proc.pid, force=True)
+        except ProcessLookupError:
+            pass
+    proc.wait(timeout=_CLEANUP_SECONDS)
+    proc.communicate(timeout=_CLEANUP_SECONDS)
+
+
+def _signal_posix_group(pid: int, *, force: bool) -> None:
+    """Signal only the new session's owned group; never look up another group."""
+    os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+
+def _send_windows_break(proc: subprocess.Popen[str]) -> None:
+    """Request graceful exit from the owned Windows console group."""
+    proc.send_signal(signal.CTRL_BREAK_EVENT)
+
+
 def run_freerouting(
     dsn_path: Path | str,
     output_ses_path: Path | str,
@@ -152,7 +355,9 @@ def run_freerouting(
 
     Guarantees:
     - Target SES output is produced via atomic rename from isolated staging.
-    - Subprocess timeouts kill the entire process group to prevent orphaned JVMs.
+    - Timeouts stop the owned Windows job or POSIX process group and close pipes.
+    - Raises TimeoutError from TimeoutExpired, with cleanup failures in its message.
+    - POSIX descendants must retain their inherited process group.
     - Returns structured FreeroutingResult with timing and parsed score.
     """
     opts = options or FreeroutingOptions()
@@ -210,46 +415,58 @@ def run_freerouting(
             opts.language,
         ] + opts.extra_args
 
-    start_time = time.time()
+    start_time = time.monotonic()
     proc = None
+    job = None
     stdout = ""
     stderr = ""
     return_code = -1
 
     try:
+        job = _WindowsJob() if _WINDOWS else None
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            start_new_session=True,  # Isolate process group for clean killpg
+            # Suspend Windows execution until the job owns the entire future tree.
+            creationflags=_WINDOWS_CREATION_FLAGS if _WINDOWS else 0,
+            start_new_session=not _WINDOWS,  # Isolate the POSIX process group for clean killpg.
         )
+        if job is not None:
+            try:
+                job.attach_and_resume(proc)
+            except OSError:
+                # Assignment can fail under restrictive host jobs; never leave a suspended root.
+                proc.kill()
+                proc.communicate(timeout=_CLEANUP_SECONDS)
+                raise
         stdout, stderr = proc.communicate(timeout=opts.timeout_seconds)
         return_code = proc.returncode
     except subprocess.TimeoutExpired as exc:
-        if proc:
-            pgid = None
+        failures = []
+        if proc is not None:
             try:
-                pgid = os.getpgid(proc.pid)
-            except OSError:
-                pgid = proc.pid
-            if pgid:
-                try:
-                    os.killpg(pgid, signal.SIGTERM)
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        os.killpg(pgid, signal.SIGKILL)
-                    except Exception:
-                        pass
-        staged_ses.unlink(missing_ok=True)
-        duration = time.time() - start_time
-        raise TimeoutError(
-            f"Freerouting timed out after {opts.timeout_seconds} seconds"
-        ) from exc
+                _stop_process_tree(proc, job)
+            except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError) as cleanup_error:
+                failures.append(f"process tree PID {proc.pid}: {cleanup_error}")
+        try:
+            staged_ses.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            failures.append(f"remove staging {staged_ses}: {cleanup_error}")
+        message = f"Freerouting timed out after {opts.timeout_seconds} seconds"
+        if failures:
+            message += "; cleanup failed: " + "; ".join(failures)
+        raise TimeoutError(message) from exc
     except Exception as e:
+        if proc is not None:
+            try:
+                _stop_process_tree(proc, job)
+            except (OSError, subprocess.TimeoutExpired, UnicodeError, ValueError) as cleanup_error:
+                e.add_note(f"Freerouting cleanup failed for PID {proc.pid}: {cleanup_error}")
+                stderr += f"\nCleanup failed: {cleanup_error}"
         staged_ses.unlink(missing_ok=True)
-        duration = time.time() - start_time
+        duration = time.monotonic() - start_time
         return FreeroutingResult(
             ses_path=target_ses,
             return_code=-1,
@@ -259,8 +476,25 @@ def run_freerouting(
             success=False,
             routing_summary=None,
         )
+    finally:
+        pending_error = sys.exception()
+        try:
+            if job is not None:
+                try:
+                    job.close()
+                except OSError as cleanup_error:
+                    if pending_error is not None:
+                        pending_error.add_note(f"Freerouting job close failed: {cleanup_error}")
+                    else:
+                        staged_ses.unlink(missing_ok=True)
+                        raise FreeroutingExecutionError(f"Freerouting job close failed: {cleanup_error}") from cleanup_error
+        finally:
+            if proc is not None:
+                for stream in (proc.stdout, proc.stderr):
+                    if stream is not None:
+                        stream.close()
 
-    duration = time.time() - start_time
+    duration = time.monotonic() - start_time
     summary = parse_routing_summary(stdout)
 
     success = return_code == 0 and staged_ses.is_file() and staged_ses.stat().st_size > 0
